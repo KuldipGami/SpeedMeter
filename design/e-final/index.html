@@ -1,0 +1,1339 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SpeedMeter final</title>
+<!--
+  SpeedMeter, final design: a merge of concept A "Vernier" and concept D "Trace".
+  Sources: unslop by Damir Sokolovsky (https://heydamir.design/unslop), CC BY 4.0,
+  and Emil Kowalski's design-engineering skills.
+  Menu: Trace's content at Vernier's size. Taskbar widget: Vernier's. Overlay: Vernier's in Trace's colours.
+  Miniature: Vernier's structure and spring + Trace's busiest-metric readout.
+-->
+<style>
+/* ───────────────────────────── Tokens ───────────────────────────── */
+:root {
+  /* Motion (Vernier). Every value ports 1:1 to Clutter */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);      /* ≈ EASE_OUT_QUINT */
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);  /* ≈ EASE_IN_OUT_QUART, for things that travel */
+  --t-press: 100ms;
+  --t-hover: 150ms;
+  --t-menu-in: 200ms;
+  --t-menu-out: 140ms;
+  --t-switch: 180ms;
+  --t-seg: 220ms;
+  --t-sub: 200ms;
+  --t-bar: 240ms;
+
+  --sans: "Inter", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+
+  /* Graphite ramp (Trace), dark */
+  --surf: #18191c;
+  --raised: #222327;
+  --seg-on: #303136;
+  --seg-shadow: inset 0 1px 0 rgba(255,255,255,.08);
+  --line: rgba(236,236,238,.08);
+  --line-2: rgba(236,236,238,.12);
+  --t1: #ececee;
+  --t2: #a3a3a8;
+  --t3: #85858b;
+  --hover: rgba(236,236,238,.06);
+  --press: rgba(236,236,238,.10);
+  --track: rgba(236,236,238,.10);
+  --fill: rgba(236,236,238,.34);
+  --tick: #ececee;
+  --sw-off: #2a2b2f;
+  --tb: #1b1c1f;
+  --warm: #e2a446;
+  --hot: #ef7448;
+  --focus: #a3a3a8;
+  --menu-shadow: 0 16px 40px rgba(0,0,0,.42), 0 2px 6px rgba(0,0,0,.24);
+  --ov-shadow: 0 12px 30px -8px rgba(0,0,0,.45), 0 2px 6px rgba(0,0,0,.2);
+  --win: #121315; --win-bar: #1a1b1e; --win-t: #a3a3a8; --win-g: #8fb59a; --win-c: #86a9b6; --win-w: #ececee;
+}
+:root[data-theme="light"] {
+  --surf: #ffffff;
+  --raised: #f1f1f3;
+  --seg-on: #ffffff;
+  --seg-shadow: 0 1px 2px rgba(0,0,0,.08), 0 0 0 1px rgba(23,23,23,.06);
+  --line: rgba(23,23,23,.08);
+  --line-2: rgba(23,23,23,.12);
+  --t1: #171717;
+  --t2: #525252;
+  --t3: #737373;
+  --hover: rgba(23,23,23,.05);
+  --press: rgba(23,23,23,.08);
+  --track: rgba(23,23,23,.10);
+  --fill: rgba(23,23,23,.30);
+  --tick: #171717;
+  --sw-off: #e4e4e7;
+  --tb: #f4f4f5;
+  --warm: #a8620f;
+  --hot: #c2421c;
+  --focus: #525252;
+  --menu-shadow: 0 18px 40px -10px rgba(0,0,0,.20), 0 4px 12px rgba(0,0,0,.07);
+  --ov-shadow: 0 12px 30px -10px rgba(0,0,0,.22), 0 2px 6px rgba(0,0,0,.06);
+  --win: #fbfbfc; --win-bar: #f1f1f3; --win-t: #525252; --win-g: #3f7d4f; --win-c: #2f6f86; --win-w: #171717;
+}
+
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; }
+body { background: #0b0c0d; font-family: var(--sans); color: var(--t1); overflow: hidden; -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: default; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+svg { display: block; }
+
+/* Theme switch: colours ease for one beat, then the transitions go away again */
+:root.theming *, :root.theming *::before, :root.theming *::after {
+  transition: background-color 240ms ease, color 240ms ease, fill 240ms ease, stroke 240ms ease, box-shadow 240ms ease !important;
+}
+/* Keyboard-initiated changes never animate */
+:root.kbd .seg-ind, :root.kbd .sw, :root.kbd .sw::after, :root.kbd .page, :root.kbd #menu { transition-duration: 0ms !important; transition-delay: 0ms !important; }
+/* State jumps from URL hash / first paint */
+:root.instant *, :root.instant *::before, :root.instant *::after { transition: none !important; }
+
+/* ───────────────────────────── Stage & scene ───────────────────────────── */
+#stage { position: fixed; inset: 0; }
+#scene { position: absolute; left: 0; top: 0; width: 1440px; height: 900px; overflow: hidden; transform-origin: 0 0; user-select: none; }
+.wall { position: absolute; inset: 0; width: 100%; height: 100%; }
+.win {
+  position: absolute; left: 420px; top: 120px; width: 640px; height: 400px;
+  background: var(--win); border-radius: 12px; overflow: hidden;
+  box-shadow: 0 24px 60px rgba(0,0,0,.45), 0 0 0 1px var(--line);
+}
+.win-bar { height: 36px; display: flex; align-items: center; justify-content: center; position: relative; background: var(--win-bar); color: var(--win-t); font-size: 12px; }
+.win-x { position: absolute; right: 8px; top: 8px; width: 20px; height: 20px; border-radius: 10px; background: var(--track); display: grid; place-items: center; color: var(--win-t); }
+.win pre { padding: 12px 16px; font: 12px/20px var(--mono); color: var(--win-t); }
+.win .g { color: var(--win-g); } .win .c { color: var(--win-c); } .win .w { color: var(--win-w); }
+
+/* ───────────────────────────── Taskbar ───────────────────────────── */
+#taskbar {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 48px; z-index: 30;
+  background: var(--tb); box-shadow: inset 0 1px 0 var(--line);
+  display: flex; align-items: center; padding: 0 8px; color: var(--t1);
+}
+.tb-group { display: flex; align-items: center; gap: 4px; height: 100%; }
+.tb-right { margin-left: auto; }
+.tb-btn { width: 40px; height: 40px; border-radius: 8px; display: grid; place-items: center; position: relative; transition: background-color var(--t-hover) ease, transform var(--t-press) var(--ease-out); }
+.tb-btn:active { transform: scale(.96); background: var(--press); }
+.tb-btn.run::after { content: ""; position: absolute; left: 14px; bottom: 2px; width: 12px; height: 2px; border-radius: 1px; background: var(--t2); }
+.tray { display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 12px; border-radius: 8px; color: var(--t2); transition: background-color var(--t-hover) ease; }
+.tray svg { width: 16px; height: 16px; }
+.clock { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; height: 40px; padding: 0 12px; border-radius: 8px; font-size: 12px; line-height: 16px; transition: background-color var(--t-hover) ease; }
+.clock b { font-weight: 500; color: var(--t1); font-variant-numeric: tabular-nums; }
+.clock span { color: var(--t2); }
+@media (hover: hover) and (pointer: fine) { .tb-btn:hover, .tray:hover, .clock:hover { background: var(--hover); } }
+.slot { display: flex; align-items: center; height: 100%; }
+#slotLeft { margin-left: 4px; }
+#slotCenter { position: absolute; left: 50%; top: 0; transform: translateX(-50%); }
+
+/* ───────────────────────────── Signature: the index tick on every scale (Trace) ───────────────────────────── */
+.scale { --sh: 9px; --th: 3px; position: relative; display: block; height: var(--sh); }
+.scale::before, .scale .fill { content: ""; position: absolute; left: 0; right: 0; top: calc((var(--sh) - var(--th)) / 2); height: var(--th); border-radius: 2px; }
+.scale::before { background: var(--track); }
+.scale .fill { background: var(--fill); transform-origin: 0 50%; transform: scaleX(var(--v, 0)); transition: transform var(--t-bar) var(--ease-out); }
+.scale .ndl { position: absolute; inset: 0; transform: translateX(calc(var(--v, 0) * 100%)); transition: transform var(--t-bar) var(--ease-out), opacity 160ms var(--ease-out); }
+.scale .ndl::after { content: ""; position: absolute; left: -1px; top: 0; width: 2px; height: var(--sh); border-radius: 1px; background: var(--tick); }
+.scale.off .ndl { opacity: 0; }
+[data-heat="warm"], .warm { color: var(--warm) !important; }
+[data-heat="hot"], .hot { color: var(--hot) !important; }
+
+/* ───────────────────────────── Taskbar widget (Vernier, in Trace's palette) ───────────────────────────── */
+#widget {
+  height: 40px; padding: 0 10px; border-radius: 8px;
+  display: flex; align-items: center; gap: 10px; text-align: left; color: var(--t1);
+  transition: background-color var(--t-hover) ease, transform var(--t-press) var(--ease-out);
+  outline-offset: -2px;
+}
+@media (hover: hover) and (pointer: fine) { #widget:hover { background: var(--hover); } }
+#widget:active { transform: scale(.97); }
+#widget[aria-expanded="true"] { background: var(--press); }
+.net { display: flex; flex-direction: column; justify-content: center; gap: 1px; font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 11.5px; line-height: 15px; }
+.net .line { display: flex; white-space: nowrap; }
+.net .ar { width: 1.6ch; color: var(--t3); transition: color var(--t-hover) ease; }
+.net .line.active .ar { color: var(--t1); }
+.net .v { width: var(--vw, 5ch); text-align: right; color: var(--t1); }
+.net .u { width: 4.6ch; padding-left: .6ch; color: var(--t2); }
+.w-div { width: 1px; height: 24px; background: var(--line-2); flex: none; }
+.stats { display: flex; align-items: center; gap: 12px; }
+.stats[hidden], .w-div[hidden] { display: none; }
+.cell { display: flex; flex-direction: column; justify-content: center; gap: 1px; height: 34px; }
+.cell .lab { font-size: 9.5px; font-weight: 600; letter-spacing: .06em; color: var(--t3); line-height: 11px; }
+.cell .row { display: flex; font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 11.5px; line-height: 15px; white-space: nowrap; }
+.cell .v { width: 4ch; text-align: left; color: var(--t1); }
+.cell .v.muted { color: var(--t3); }
+.cell .t { width: 3.4ch; text-align: right; color: var(--t2); transition: color var(--t-hover) ease; }
+.cell .scale { --sh: 6px; --th: 2px; }
+:root:not(.temps) .cell .t { display: none; }
+:root:not(.bars) .cell .scale { visibility: hidden; }
+
+/* ───────────────────────────── Menu (Trace's content at Vernier's size and motion) ───────────────────────────── */
+#menu {
+  position: absolute; bottom: 56px; left: 0; width: 376px; z-index: 40;
+  background: var(--surf); color: var(--t1); border-radius: 14px;
+  box-shadow: var(--menu-shadow), inset 0 0 0 1px var(--line-2);
+  overflow: hidden; opacity: 0; visibility: hidden; pointer-events: none;
+  transform: translateY(4px) scale(.96);
+  transition: opacity var(--t-menu-out) var(--ease-out), transform var(--t-menu-out) var(--ease-out), visibility 0s linear var(--t-menu-out), height var(--t-h, 220ms) var(--ease-out);
+  will-change: transform, opacity;
+}
+#menu.open {
+  opacity: 1; visibility: visible; pointer-events: auto; transform: none;
+  transition: opacity var(--t-menu-in) var(--ease-out), transform var(--t-menu-in) var(--ease-out), visibility 0s, height var(--t-h, 220ms) var(--ease-out);
+}
+#menu.snap, #menu.snap .page { transition: none !important; }
+.page { position: absolute; left: 0; right: 0; top: 0; padding: 12px 16px 16px; transition: opacity 160ms var(--ease-out), transform 220ms var(--ease-out), visibility 0s; }
+.page.off-l, .page.off-r { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 160ms var(--ease-out), transform 220ms var(--ease-out), visibility 0s linear 220ms; }
+.page.off-l { transform: translateX(-8px); }
+.page.off-r { transform: translateX(8px); }
+
+.mhead { display: flex; align-items: center; justify-content: space-between; height: 28px; }
+.mtitle { font-size: 13px; line-height: 20px; color: var(--t2); }
+.mhead .rate { font: 11px/16px var(--mono); color: var(--t3); margin-left: auto; margin-right: 4px; }
+.icon-btn { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: var(--t2); transition: background-color var(--t-hover) ease, color var(--t-hover) ease, transform var(--t-press) var(--ease-out); }
+.icon-btn svg { width: 16px; height: 16px; }
+.icon-btn:active { transform: scale(.96); background: var(--press); }
+@media (hover: hover) and (pointer: fine) { .icon-btn:hover { background: var(--hover); color: var(--t1); } }
+
+.figs { display: flex; justify-content: space-between; align-items: baseline; height: 28px; margin-top: 4px; }
+.fig { display: flex; align-items: baseline; gap: 6px; font-variant-numeric: tabular-nums; }
+.fig svg { width: 16px; height: 16px; color: var(--t3); align-self: center; }
+.fig .big { font: 500 24px/28px var(--sans); letter-spacing: -.01em; color: var(--t1); }
+.fig .mid { font: 500 15px/20px var(--sans); color: var(--t1); }
+.fig .un { font-size: 12px; color: var(--t2); }
+
+.trace { margin-top: 4px; overflow: visible; }
+.trace text { font: 11px var(--mono); fill: var(--t3); }
+
+.sep { height: 1px; background: var(--line); margin: 16px 0; }
+.shead { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; line-height: 20px; color: var(--t2); }
+.meta { font: 11px/16px var(--mono); color: var(--t3); }
+.today { display: flex; align-items: center; gap: 16px; height: 20px; font-size: 13px; color: var(--t2); }
+.today .tv { display: flex; align-items: center; gap: 4px; }
+.today .tv svg { width: 12px; height: 12px; color: var(--t3); }
+.today b { font-weight: 500; color: var(--t1); font-variant-numeric: tabular-nums; }
+.today .meta { margin-left: auto; }
+
+.rows { margin-top: 4px; display: flex; flex-direction: column; gap: 8px; }
+.shead.sub { margin-top: 12px; }
+.ro .r1 { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; height: 20px; font-size: 13px; line-height: 20px; }
+.ro .nm { font-weight: 500; color: var(--t1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ro .nv { flex: none; white-space: nowrap; color: var(--t1); font-variant-numeric: tabular-nums; }
+.ro .nv i { font-style: normal; color: var(--t2); }
+.ro .nv .muted { color: var(--t3); }
+.ro .scale { margin-top: 4px; }
+
+.ribbon { margin-top: 4px; overflow: visible; }
+.ribbon text { font: 11px var(--mono); fill: var(--t3); }
+.ribbon text.tv { fill: var(--t2); }
+.ribbon text.tv.warm { fill: var(--warm); } .ribbon text.tv.hot { fill: var(--hot); }
+
+/* settings page (Trace's controls, Vernier's motion) */
+.back { display: flex; align-items: center; gap: 4px; height: 28px; padding: 0 8px 0 4px; margin-left: -4px; border-radius: 8px; font-size: 13px; color: var(--t1); transition: background-color var(--t-hover) ease, transform var(--t-press) var(--ease-out); }
+.back svg { width: 16px; height: 16px; color: var(--t2); }
+.back:active { transform: scale(.97); background: var(--press); }
+@media (hover: hover) and (pointer: fine) { .back:hover { background: var(--hover); } }
+.glabel { display: flex; justify-content: space-between; align-items: center; height: 20px; margin: 16px 0 4px; font-size: 12px; color: var(--t3); }
+.glabel.first { margin-top: 8px; }
+.srow { display: flex; align-items: center; justify-content: space-between; height: 40px; font-size: 13px; color: var(--t1); position: relative; transition: opacity var(--t-sub) var(--ease-out); }
+.srow.sub { padding-left: 16px; }
+.srow.sub2 { padding-left: 32px; }
+.srow.sub::before, .srow.sub2::before, .srow.sub2::after { content: ""; position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line-2); }
+.srow.sub::before, .srow.sub2::before { left: 4px; } .srow.sub2::after { left: 20px; }
+.srow.dis { opacity: .4; pointer-events: none; }
+
+.sw { position: relative; width: 32px; height: 20px; border-radius: 10px; flex: none; background: var(--sw-off); box-shadow: inset 0 0 0 1px var(--line-2); transition: background-color var(--t-switch) ease, box-shadow var(--t-switch) ease; }
+.sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 7px; background: var(--t3); transition: transform var(--t-switch) var(--ease-out), width 120ms var(--ease-out), background-color var(--t-switch) ease; }
+.sw[aria-checked="true"] { background: var(--t1); box-shadow: none; }
+.sw[aria-checked="true"]::after { transform: translateX(12px); background: var(--surf); }
+.sw:active::after { width: 18px; }
+.sw[aria-checked="true"]:active::after { transform: translateX(8px); }
+
+.rng { display: flex; align-items: center; gap: 12px; }
+.rng output { font: 12px/16px var(--mono); color: var(--t2); width: 4ch; text-align: right; font-variant-numeric: tabular-nums; }
+input[type=range] { -webkit-appearance: none; appearance: none; width: 136px; height: 16px; background: transparent; margin: 0; }
+input[type=range]::-webkit-slider-runnable-track { height: 3px; border-radius: 2px; background: linear-gradient(to right, var(--fill) var(--p, 50%), var(--track) var(--p, 50%)); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 4px; height: 16px; border-radius: 2px; background: var(--tick); margin-top: -6.5px; transition: transform var(--t-press) var(--ease-out); }
+input[type=range]:active::-webkit-slider-thumb { transform: scaleY(1.15); }
+input[type=range]::-moz-range-track { height: 3px; border-radius: 2px; background: var(--track); }
+input[type=range]::-moz-range-progress { height: 3px; border-radius: 2px; background: var(--fill); }
+input[type=range]::-moz-range-thumb { width: 4px; height: 16px; border: 0; border-radius: 2px; background: var(--tick); }
+
+.seg { position: relative; display: flex; background: var(--raised); border-radius: 10px; padding: 2px; gap: 2px; }
+.seg button { position: relative; z-index: 1; flex: 1 1 auto; height: 28px; padding: 0 6px; border-radius: 8px; font-size: 12px; color: var(--t2); white-space: nowrap; font-variant-numeric: tabular-nums; transition: color var(--t-hover) ease, transform var(--t-press) var(--ease-out); }
+.seg button[aria-pressed="true"] { color: var(--t1); }
+.seg button:active { transform: scale(.97); }
+.seg button:focus-visible { outline-offset: -2px; }
+@media (hover: hover) and (pointer: fine) { .seg button:hover { color: var(--t1); } }
+.seg-ind { position: absolute; left: 0; top: 0; z-index: 0; border-radius: 8px; background: var(--seg-on); box-shadow: var(--seg-shadow); transition: transform var(--t-seg) var(--ease-in-out), width var(--t-seg) var(--ease-in-out); }
+.custom { display: flex; align-items: center; gap: 6px; font: 12px var(--mono); color: var(--t2); transition: opacity 160ms var(--ease-out); }
+.custom.off { opacity: 0; pointer-events: none; }
+.custom input { width: 56px; height: 20px; border-radius: 6px; border: 0; box-shadow: inset 0 0 0 1px var(--line-2); background: var(--raised); color: var(--t1); font: 12px var(--mono); text-align: right; padding: 0 6px; }
+
+/* ───────────────────────────── Floating overlay (Vernier, in Trace's colours) ───────────────────────────── */
+.ov-shell {
+  position: absolute; left: 0; top: 0; width: 1440px; height: 852px; pointer-events: none; z-index: 20;
+  opacity: 0; visibility: hidden; transform: scale(.96);
+  transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out), visibility 0s linear 150ms;
+}
+.ov-shell.on { opacity: 1; visibility: visible; transform: none; transition: opacity 220ms var(--ease-out), transform 220ms var(--ease-out), visibility 0s; }
+.ov {
+  position: absolute; left: 0; top: 0; pointer-events: auto;
+  background: var(--surf); color: var(--t1);
+  border-radius: .8em;
+  box-shadow: 0 0 0 1px var(--line-2), var(--ov-shadow);
+  overflow: hidden; cursor: grab; touch-action: none; user-select: none;
+  transition: opacity var(--t-hover) ease;
+  will-change: transform;
+}
+.ov.dragging { cursor: grabbing; }
+.ov-full { position: absolute; width: 16.5em; display: flex; flex-direction: column; }
+.ov[data-v="b"] .ov-full { flex-direction: column-reverse; }
+.ov[data-h="r"] .ov-full, .ov[data-h="r"] .ov-mini { right: 0; }
+.ov[data-h="l"] .ov-full, .ov[data-h="l"] .ov-mini { left: 0; }
+.ov[data-v="t"] .ov-full, .ov[data-v="t"] .ov-mini { top: 0; }
+.ov[data-v="b"] .ov-full, .ov[data-v="b"] .ov-mini { bottom: 0; }
+.ov-head { height: 2.2em; display: flex; align-items: center; justify-content: space-between; padding: 0 .9em; }
+.ov[data-h="r"] .ov-head { padding-right: 2.4em; }
+.ov[data-h="l"] .ov-head { padding-left: 2.3em; }
+.ov[data-h="r"][data-v="b"] .ov-head { padding-right: 3.6em; }
+.ov-title { font-size: .85em; font-weight: 600; letter-spacing: .02em; color: var(--t2); }
+.ov-op { font: .85em var(--mono); color: var(--t3); cursor: ew-resize; padding: .2em .4em; border-radius: .4em; font-variant-numeric: tabular-nums; transition: background-color var(--t-hover) ease, color var(--t-hover) ease; }
+@media (hover: hover) and (pointer: fine) { .ov-op:hover { background: var(--hover); color: var(--t2); } }
+.ov-op.scrub { background: var(--hover); color: var(--t2); }
+.ov-rows { padding: 0 .9em .75em; }
+.ov[data-v="b"] .ov-rows { padding: .75em .9em 0; }
+.ov-row { display: flex; align-items: baseline; flex-wrap: wrap; padding: .3em 0 .35em; }
+.ov-row .k { width: 3.4em; font-size: .8em; font-weight: 600; letter-spacing: .06em; color: var(--t3); }
+.ov-row .v { flex: 1; text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 1.08em; color: var(--t1); }
+.ov-row .v.muted { color: var(--t3); font-family: var(--sans); font-size: .92em; }
+.ov-row.sleep .t { display: none; }
+.ov-row .t { width: 5em; text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: .95em; color: var(--t2); }
+:root:not(.temps) .ov-row .t.temp { visibility: hidden; }
+.ov-row .scale { --sh: .6em; --th: .2em; flex: 0 0 100%; margin-top: .35em; }
+:root:not(.bars) .ov-row .scale { display: none; }
+
+/* Miniature: Vernier's four bars + Trace's busiest-metric readout */
+.ov-mini { position: absolute; height: 2.2em; display: flex; align-items: center; gap: .4em; padding: 0 2.2em 0 .8em; white-space: nowrap; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.ov[data-h="l"] .ov-mini { padding: 0 .8em 0 2.3em; }
+.ov[data-h="r"][data-v="b"] .ov-mini { padding-right: 3.5em; }
+.ov-mini .mb { display: flex; align-items: stretch; gap: .2em; height: 1.05em; margin-right: .1em; }
+.ov-mini .mb i { position: relative; width: .28em; border-radius: .12em; background: var(--track); overflow: hidden; }
+.ov-mini .mb .f { position: absolute; inset: 0; background: var(--fill); transform-origin: 50% 100%; transform: scaleY(var(--v, 0)); transition: transform var(--t-bar) var(--ease-out); }
+.ov-mini .mb .c { position: absolute; inset: 0; transform: translateY(calc((1 - var(--v, 0)) * 100%)); transition: transform var(--t-bar) var(--ease-out); }
+.ov-mini .mb .c::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: .15em; background: var(--tick); }
+.ov-mini .ml { width: 4ch; text-align: right; font-size: .85em; color: var(--t3); }
+.ov-mini .mv { width: 4ch; text-align: right; color: var(--t1); margin-left: -.15em; }
+.ov-mini .mt { width: 3ch; text-align: right; font-size: .92em; color: var(--t2); }
+:root:not(.temps) .ov-mini .mt { display: none; }
+
+.ov-btn {
+  position: absolute; width: 1.7em; height: 1.7em; border-radius: .45em; display: grid; place-items: center; z-index: 2;
+  color: var(--t2); cursor: default;
+  transition: background-color var(--t-hover) ease, color var(--t-hover) ease, transform var(--t-press) var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) { .ov-btn:hover { background: var(--hover); color: var(--t1); } }
+.ov-btn:active { transform: scale(.92); background: var(--press); }
+.ov-btn svg { width: .95em; height: .95em; }
+.ov-btn .i-min, .ov.is-mini .ov-btn .i-max { display: block; }
+.ov-btn .i-max, .ov.is-mini .ov-btn .i-min { display: none; }
+.ov[data-v="t"] .ov-btn { top: .25em; } .ov[data-v="b"] .ov-btn { bottom: .25em; }
+.ov[data-h="r"] .ov-btn { right: .3em; } .ov[data-h="l"] .ov-btn { left: .3em; }
+.ov[data-h="r"][data-v="b"] .ov-btn { right: 1.55em; }
+.ov-grip { position: absolute; right: 0; bottom: 0; width: 1.4em; height: 1.4em; cursor: nwse-resize; z-index: 3; opacity: 0; transition: opacity var(--t-hover) ease; }
+.ov-grip svg { position: absolute; right: .3em; bottom: .3em; width: .65em; height: .65em; color: var(--t3); }
+.ov.hover .ov-grip, .ov.resizing .ov-grip { opacity: 1; }
+.ov.is-collapsed .ov-grip { display: none; }
+
+/* ───────────────────────────── Concept card (always graphite dark, outside the product) ───────────────────────────── */
+#card {
+  position: fixed; left: 14px; top: 14px; width: 392px; z-index: 100; max-height: calc(100vh - 76px); overflow: auto;
+  background: #141517; color: #ececee; border-radius: 14px;
+  box-shadow: 0 0 0 1px rgba(236,236,238,.10), 0 20px 40px -12px rgba(0,0,0,.6);
+  font-size: 12px; line-height: 1.5; scrollbar-width: thin;
+}
+.card-h { display: flex; align-items: center; gap: 10px; padding: 12px 12px 12px 16px; }
+.card-h h1 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -.02em; }
+.card-h .by { color: #85858b; font-size: 11.5px; }
+.card-h button { margin-left: auto; width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; color: #a3a3a8; flex: none; transition: background-color 150ms ease, transform 100ms var(--ease-out); }
+.card-h button:active { transform: scale(.94); }
+.card-h button svg { transition: transform 200ms var(--ease-out); }
+#card.collapsed .card-h button svg { transform: rotate(180deg); }
+@media (hover: hover) and (pointer: fine) { .card-h button:hover { background: rgba(236,236,238,.07); } .ctrl button:hover { color: #ececee; } }
+.card-b { overflow: hidden; transition: height 220ms var(--ease-out), opacity 180ms var(--ease-out); }
+.card-in { padding: 0 16px 14px; }
+#card p { margin: 0 0 8px; color: #a3a3a8; }
+#card h2 { margin: 12px 0 4px; font-size: 11px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: #85858b; }
+.specs { width: 100%; border-collapse: collapse; font-size: 11.5px; line-height: 1.45; }
+.specs td { padding: 2px 0; vertical-align: top; color: #c4c4c8; }
+.specs td:first-child { color: #85858b; padding-right: 8px; white-space: nowrap; }
+.specs code { font: 11px var(--mono); color: #ececee; }
+#card ul { margin: 0; padding-left: 16px; color: #c4c4c8; }
+.ctrl { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 12px; }
+.ctrl button { height: 28px; padding: 0 10px; border-radius: 8px; background: #222327; color: #a3a3a8; font-size: 12px; box-shadow: inset 0 0 0 1px rgba(236,236,238,.08); transition: background-color 150ms ease, color 150ms ease, transform 100ms var(--ease-out); }
+.ctrl button:active { transform: scale(.97); }
+.ctrl button[aria-pressed="true"] { background: #ececee; color: #141517; box-shadow: none; }
+.credit { margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(236,236,238,.08); color: #85858b; font-size: 11.5px; }
+
+/* ───────────────────────────── Reduced motion: fades stay, travel goes ───────────────────────────── */
+:root.reduce #menu, :root.reduce #menu.open { transform: none !important; }
+:root.reduce .ov-shell, :root.reduce .ov-shell.on { transform: none !important; }
+:root.reduce .page { transform: none !important; }
+:root.reduce .seg-ind, :root.reduce .sw::after { transition-duration: 0ms !important; }
+:root.reduce #widget:active, :root.reduce .tb-btn:active { transform: none; }
+</style>
+</head>
+<body>
+<div id="stage">
+<div id="scene">
+  <!-- wallpaper: dusk over ridges, pure SVG (Trace) -->
+  <svg class="wall" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <defs>
+      <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#161c24"/><stop offset=".5" stop-color="#26313b"/><stop offset=".74" stop-color="#4b4d4f"/><stop offset=".86" stop-color="#6a6155"/><stop offset="1" stop-color="#6a6155"/>
+      </linearGradient>
+    </defs>
+    <rect width="1440" height="900" fill="url(#sky)"/>
+    <path d="M0 640 L120 600 L230 622 L360 560 L470 598 L610 548 L720 590 L860 540 L990 586 L1120 552 L1260 600 L1440 566 L1440 900 L0 900Z" fill="#2c343c" opacity=".9"/>
+    <path d="M0 700 L150 650 L280 690 L420 632 L560 676 L700 640 L830 690 L980 646 L1110 684 L1250 640 L1440 680 L1440 900 L0 900Z" fill="#20272e"/>
+    <path d="M0 780 L180 724 L330 766 L500 716 L680 770 L860 730 L1020 772 L1200 726 L1440 770 L1440 900 L0 900Z" fill="#161b20"/>
+  </svg>
+
+  <div class="win" aria-hidden="true">
+    <div class="win-bar">Terminal · ~/src/renderer
+      <span class="win-x"><svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2 2l6 6M8 2l-6 6"/></svg></span>
+    </div>
+<pre><span class="w">$ cargo build --release</span>
+   <span class="g">Compiling</span> proc-macro2 v1.0.89
+   <span class="g">Compiling</span> unicode-ident v1.0.13
+   <span class="g">Compiling</span> serde v1.0.214
+   <span class="g">Compiling</span> syn v2.0.87
+   <span class="g">Compiling</span> tokio v1.41.1
+   <span class="g">Compiling</span> naga v23.0.0
+   <span class="g">Compiling</span> wgpu-hal v23.0.1
+   <span class="g">Compiling</span> wgpu-core v23.0.1
+   <span class="g">Compiling</span> image v0.25.5
+   <span class="g">Compiling</span> renderer v0.4.2 (~/src/renderer)
+    <span class="c">Building</span> [=================>       ] 212/287: wgpu-core, image</pre>
+  </div>
+
+  <!-- Floating overlay -->
+  <div class="ov-shell" id="ovShell">
+    <div class="ov" id="ov" data-h="r" data-v="t" role="group" aria-label="System monitor overlay">
+      <div class="ov-full" id="ovFull">
+        <div class="ov-head">
+          <span class="ov-title">System</span>
+          <span class="ov-op" id="ovOp" title="Drag sideways or scroll to change opacity">◐ <span id="ovOpV">85</span>%</span>
+        </div>
+        <div class="ov-rows">
+          <div class="ov-row" data-k="cpu"><span class="k">CPU</span><span class="v">–</span><span class="t temp">–</span><span class="scale"><i class="fill"></i><i class="ndl"></i></span></div>
+          <div class="ov-row" data-k="gpu"><span class="k">GPU</span><span class="v">–</span><span class="t temp">–</span><span class="scale"><i class="fill"></i><i class="ndl"></i></span></div>
+          <div class="ov-row" data-k="ram"><span class="k">RAM</span><span class="v">–</span><span class="t">–</span><span class="scale"><i class="fill"></i><i class="ndl"></i></span></div>
+          <div class="ov-row" data-k="disk" title="Disk activity · free space"><span class="k">DISK</span><span class="v">–</span><span class="t">–</span><span class="scale"><i class="fill"></i><i class="ndl"></i></span></div>
+        </div>
+      </div>
+      <div class="ov-mini" id="ovMini" aria-hidden="true">
+        <span class="mb"><i data-k="cpu"><b class="f"></b><b class="c"></b></i><i data-k="gpu"><b class="f"></b><b class="c"></b></i><i data-k="ram"><b class="f"></b><b class="c"></b></i><i data-k="disk"><b class="f"></b><b class="c"></b></i></span>
+        <span class="ml" id="miniL">CPU</span><span class="mv" id="miniV">–</span><span class="mt" id="miniT"></span>
+      </div>
+      <button class="ov-btn" id="ovBtn" title="Miniature (hover to peek)" aria-label="Toggle miniature">
+        <svg class="i-min" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2.5v4h4M6.5 13.5v-4h-4M9.5 6.5 14 2M6.5 9.5 2 14"/></svg>
+        <svg class="i-max" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2h4v4M6 14H2v-4M14 2 9.5 6.5M2 14l4.5-4.5"/></svg>
+      </button>
+      <div class="ov-grip" id="ovGrip" title="Drag to resize"><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M9 3 3 9M9 7 7 9"/></svg></div>
+    </div>
+  </div>
+
+  <!-- Menu, opens upward and scales out of the widget -->
+  <div id="menu" role="dialog" aria-label="SpeedMeter" aria-hidden="true">
+    <div class="page" id="pgRead">
+      <div class="mhead">
+        <span class="mtitle">Network, last minute</span>
+        <span class="rate" id="rateLbl">every 1 s</span>
+        <button class="icon-btn" id="toSettings" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7h-9M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></svg></button>
+      </div>
+      <div class="figs">
+        <div class="fig"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M19 12l-7 7-7-7"/></svg><span class="big" id="mDown">0</span><span class="un" id="mDownU">MB/s</span></div>
+        <div class="fig"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg><span class="mid" id="mUp">0</span><span class="un" id="mUpU">KB/s</span></div>
+      </div>
+      <svg class="trace" id="trace" width="344" height="108" viewBox="0 0 344 108" aria-label="Network speed, last minute: download above the line, upload below">
+        <defs><clipPath id="trClip"><rect x="0" y="0" width="344" height="108"/></clipPath></defs>
+        <line x1="0" x2="344" y1="14" y2="14" stroke="var(--line-2)" stroke-dasharray="2 4"/>
+        <line x1="0" x2="344" y1="94" y2="94" stroke="var(--line-2)" stroke-dasharray="2 4"/>
+        <g clip-path="url(#trClip)">
+          <g id="trG">
+            <path id="dArea" fill="var(--t1)" fill-opacity=".08"/>
+            <path id="uArea" fill="var(--t2)" fill-opacity=".10"/>
+            <path id="dLine" fill="none" stroke="var(--t1)" stroke-width="1.5" stroke-linejoin="round"/>
+            <path id="uLine" fill="none" stroke="var(--t2)" stroke-width="1.5" stroke-linejoin="round"/>
+          </g>
+        </g>
+        <line x1="0" x2="344" y1="70" y2="70" stroke="var(--line-2)"/>
+        <g id="dTick"><rect x="342" y="-7" width="2" height="14" rx="1" fill="var(--tick)"/></g>
+        <g id="uTick"><rect x="342" y="-6" width="2" height="12" rx="1" fill="var(--t2)"/></g>
+        <text x="0" y="9" id="dMax">40 MB/s</text>
+        <text x="0" y="107" id="uMax">8 MB/s</text>
+        <text x="344" y="107" text-anchor="end">now</text>
+      </svg>
+
+      <div class="sep"></div>
+      <div class="today">
+        <span>Today</span>
+        <span class="tv"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M19 12l-7 7-7-7"/></svg><b id="tdDown">4.82 GB</b></span>
+        <span class="tv"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg><b id="tdUp">612 MB</b></span>
+        <span class="meta">resets at midnight</span>
+      </div>
+
+      <div class="sep"></div>
+      <div class="shead"><span>System</span></div>
+      <div class="rows">
+        <div class="ro" data-k="cpu"><div class="r1"><span class="nm">CPU</span><span class="nv"></span></div><span class="scale"><i class="fill"></i><i class="ndl"></i></span></div>
+        <div class="ro" data-k="ram"><div class="r1"><span class="nm">Memory</span><span class="nv"></span></div><span class="scale"><i class="fill"></i><i class="ndl"></i></span></div>
+        <div class="ro" data-k="disk"><div class="r1"><span class="nm">Disk</span><span class="nv"></span></div><span class="scale"><i class="fill"></i><i class="ndl"></i></span></div>
+      </div>
+      <div class="shead sub"><span>Graphics</span></div>
+      <div class="rows">
+        <div class="ro" data-k="gpu"><div class="r1"><span class="nm" title="NVIDIA GeForce RTX 4070 Laptop GPU">NVIDIA GeForce RTX 4070 Laptop GPU</span><span class="nv"></span></div><span class="scale"><i class="fill"></i><i class="ndl"></i></span></div>
+        <div class="ro" data-k="igpu"><div class="r1"><span class="nm">Intel GPU</span><span class="nv"></span></div><span class="scale"><i class="fill"></i><i class="ndl"></i></span></div>
+      </div>
+
+      <div class="sep"></div>
+      <div class="shead"><span>Heat, last minute</span><span class="meta">colour starts at 70 °C</span></div>
+      <svg class="ribbon" id="ribbon" width="344" height="28" viewBox="0 0 344 28" aria-label="CPU and GPU temperature, last minute">
+        <defs><clipPath id="rbClip"><rect x="36" y="0" width="263" height="12" rx="2"/><rect x="36" y="16" width="263" height="12" rx="2"/></clipPath></defs>
+        <text x="0" y="10">CPU</text><text x="0" y="26">GPU</text>
+        <g clip-path="url(#rbClip)"><g id="rbG"></g></g>
+        <rect x="299" y="-2" width="2" height="32" rx="1" fill="var(--tick)"/>
+        <text class="tv" id="rbCpu" x="344" y="10" text-anchor="end">71°</text>
+        <text class="tv" id="rbGpu" x="344" y="26" text-anchor="end">58°</text>
+      </svg>
+    </div>
+
+    <div class="page off-r" id="pgSet">
+      <div class="mhead">
+        <button class="back" id="toRead"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>Settings</button>
+      </div>
+      <div class="glabel first">In the taskbar</div>
+      <div class="srow"><span>CPU, GPU, RAM and disk</span><button class="sw" role="switch" data-key="stats" aria-label="CPU, GPU, RAM and disk"></button></div>
+      <div class="srow sub" data-parent="stats"><span>Temperatures</span><button class="sw" role="switch" data-key="temps" aria-label="Temperatures"></button></div>
+      <div class="srow sub" data-parent="stats"><span>Usage bars</span><button class="sw" role="switch" data-key="bars" aria-label="Usage bars"></button></div>
+      <div class="srow sub" data-parent="stats"><span>Floating overlay</span><button class="sw" role="switch" data-key="overlay" aria-label="Floating overlay"></button></div>
+      <div class="srow sub2" data-parent="overlay"><span>Miniature</span><button class="sw" role="switch" data-key="mini" aria-label="Miniature"></button></div>
+      <div class="srow sub2" data-parent="overlay"><span>Opacity</span><span class="rng"><input type="range" id="opRange" min="20" max="100" step="1" aria-label="Overlay opacity"><output id="opOut">85%</output></span></div>
+
+      <div class="glabel">Speed unit</div>
+      <div class="seg" data-key="unit" role="radiogroup" aria-label="Speed unit">
+        <button data-val="autoB">Auto, bytes</button><button data-val="autoBits">Auto, bits</button><button data-val="Kbps">Kbps</button><button data-val="Mbps">Mbps</button><button data-val="KB/s">KB/s</button><button data-val="MB/s">MB/s</button>
+      </div>
+
+      <div class="glabel"><span>Refresh every, seconds</span><span class="custom off" id="customBox"><input type="number" id="customIn" min="0.25" max="10" step="0.25" value="1.5" aria-label="Custom refresh in seconds">s</span></div>
+      <div class="seg" data-key="refresh" role="radiogroup" aria-label="Refresh rate">
+        <button data-val="0.25">0.25</button><button data-val="0.5">0.5</button><button data-val="1">1</button><button data-val="2">2</button><button data-val="5">5</button><button data-val="10">10</button><button data-val="custom">Custom</button>
+      </div>
+
+      <div class="glabel">Position in the bar</div>
+      <div class="seg" data-key="position" role="radiogroup" aria-label="Position in the bar">
+        <button data-val="left">Left</button><button data-val="center">Center</button><button data-val="right">Right</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Taskbar -->
+  <div id="taskbar">
+    <div class="tb-group">
+      <button class="tb-btn" aria-label="Start"><svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor"><rect x="2" y="2" width="7" height="7" rx="2"/><rect x="11" y="2" width="7" height="7" rx="2" opacity=".55"/><rect x="2" y="11" width="7" height="7" rx="2" opacity=".55"/><rect x="11" y="11" width="7" height="7" rx="2"/></svg></button>
+      <button class="tb-btn" aria-label="Files"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="#6f8296"/><path d="M3 10h18v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="#8597aa"/></svg></button>
+      <button class="tb-btn run" aria-label="Browser"><svg width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="#b9774a"/><circle cx="12" cy="12" r="4" fill="#e9dccb"/></svg></button>
+      <button class="tb-btn run" aria-label="Terminal"><svg width="24" height="24" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3" fill="#2b2d31" stroke="#55575d"/><path d="M7 9l3 3-3 3M12 15h5" fill="none" stroke="#c9c9cd" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button class="tb-btn" aria-label="Code editor"><svg width="24" height="24" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4" fill="#4a6f8e"/><path d="M10 9l-3 3 3 3M14 9l3 3-3 3" fill="none" stroke="#e6edf3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <div class="slot" id="slotLeft"></div>
+    </div>
+    <div class="slot" id="slotCenter"></div>
+    <div class="tb-group tb-right">
+      <div class="slot" id="slotRight">
+        <button id="widget" aria-haspopup="dialog" aria-expanded="false" aria-label="SpeedMeter">
+          <div class="net" id="net">
+            <div class="line up" id="lnUp"><span class="ar">↑</span><span class="v" id="vUp">0</span><span class="u" id="uUp">B/s</span></div>
+            <div class="line dn" id="lnDn"><span class="ar">↓</span><span class="v" id="vDn">0</span><span class="u" id="uDn">B/s</span></div>
+          </div>
+          <span class="w-div" id="wDiv"></span>
+          <div class="stats" id="stats">
+            <div class="cell" data-k="cpu"><span class="lab">CPU</span><span class="row"><span class="v">–</span><span class="t">–</span></span><span class="scale"><i class="fill"></i><i class="ndl"></i></span></div>
+            <div class="cell" data-k="gpu"><span class="lab">GPU</span><span class="row"><span class="v">–</span><span class="t">–</span></span><span class="scale"><i class="fill"></i><i class="ndl"></i></span></div>
+            <div class="cell" data-k="ram"><span class="lab">RAM</span><span class="row"><span class="v">–</span></span><span class="scale"><i class="fill"></i><i class="ndl"></i></span></div>
+            <div class="cell" data-k="disk"><span class="lab">DISK</span><span class="row"><span class="v">–</span></span><span class="scale"><i class="fill"></i><i class="ndl"></i></span></div>
+          </div>
+        </button>
+      </div>
+      <button class="tray" aria-label="Network, volume and battery">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0M1.42 9a16 16 0 0 1 21.16 0M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01"/></svg>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4zM15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 11v2"/><rect x="5" y="10" width="9" height="4" rx="1" fill="currentColor" stroke="none"/></svg>
+      </button>
+      <button class="clock" aria-label="Clock"><b id="clkT">14:32</b><span id="clkD">Tue 24 Nov</span></button>
+    </div>
+  </div>
+</div>
+</div>
+
+<!-- Concept card -->
+<aside id="card" aria-label="Concept card">
+  <div class="card-h">
+    <div><h1>SpeedMeter — final</h1><div class="by">Vernier (A) + Trace (D), merged</div></div>
+    <button id="cardToggle" aria-label="Collapse card" aria-expanded="true"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5 6 4.5l3 3"/></svg></button>
+  </div>
+  <div class="card-b" id="cardBody"><div class="card-in">
+    <div class="ctrl" id="ctrl">
+      <button data-c="menu" aria-pressed="false">Menu</button>
+      <button data-c="settings" aria-pressed="false">Settings</button>
+      <button data-c="overlay" aria-pressed="false">Overlay</button>
+      <button data-c="mini" aria-pressed="false">Miniature</button>
+      <button data-c="stats" aria-pressed="true">Taskbar stats</button>
+      <button data-c="theme" aria-pressed="false">Light</button>
+      <button data-c="reduce" aria-pressed="false">Reduce motion</button>
+    </div>
+    <p>Trace's instrument with Vernier's discipline. Graphite surfaces, colour only when something runs hot (from 70 °C), and the index tick on every bar, trace, ribbon and slider. Vernier sets the sizes and the motion.</p>
+    <h2>From where</h2>
+    <table class="specs">
+      <tr><td>Menu</td><td>Trace's trace, Today, System, heat ribbon and settings, at Vernier's width (<code>376 × 620</code>)</td></tr>
+      <tr><td>Taskbar</td><td>Vernier's widget in Trace's palette, bars with the tick</td></tr>
+      <tr><td>Overlay</td><td>Vernier's (◐ opacity, throw, rubber-band, corner resize) in Trace's colours</td></tr>
+      <tr><td>Miniature</td><td>Vernier's four bars and spring + Trace's busiest-metric readout</td></tr>
+    </table>
+    <h2>Motion</h2>
+    <table class="specs">
+      <tr><td>Curves</td><td><code>ease-out (.23,1,.32,1)</code>; travel <code>(.77,0,.175,1)</code></td></tr>
+      <tr><td>Menu</td><td><code>200ms</code> in · <code>140ms</code> out, scale <code>.96→1</code> + 4px rise from the widget</td></tr>
+      <tr><td>Pages</td><td>height <code>160–260ms</code> by distance, fade <code>160ms</code>, slide 8px</td></tr>
+      <tr><td>Miniature</td><td>spring <code>.30s/.86</code> open, <code>.26s/1.0</code> close, corner pinned</td></tr>
+      <tr><td>Drag</td><td>1:1, rubber-band <code>.55</code>, throw <code>d=.99</code>, spring <code>.42s/1.0</code></td></tr>
+      <tr><td>Resize</td><td>font-size <code>.8–1.8×</code>, rubber-banded, settles <code>.30s/1.0</code></td></tr>
+      <tr><td>Overlay</td><td>show <code>220ms</code> · hide <code>150ms</code>, scale <code>.96</code> from its corner</td></tr>
+      <tr><td>Readings</td><td>bars, ticks, trace, ribbon <code>240ms</code> (≤ <code>0.8×refresh</code>)</td></tr>
+      <tr><td>Controls</td><td>switch <code>180ms</code>, segment <code>220ms</code>, press <code>100ms</code> <code>.97</code></td></tr>
+      <tr><td>Instant</td><td>numbers, keyboard, Esc. Reduced motion: fades only</td></tr>
+    </table>
+    <h2>Try</h2>
+    <ul>
+      <li>Open the menu, then the sliders icon and back</li>
+      <li>Change the unit or refresh rate, watch the trace</li>
+      <li>Throw the overlay at a screen edge; pull its corner</li>
+      <li>Miniature: hover in and out quickly</li>
+      <li>Scroll or drag “◐ 85%” on the overlay</li>
+    </ul>
+    <div class="credit">Sources: unslop by Damir Sokolovsky (CC BY 4.0) · Emil Kowalski's skills</div>
+  </div></div>
+</aside>
+
+<script>
+(() => {
+'use strict';
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const root = document.documentElement;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+const W = 1440, H = 900, BAR = 48, MARGIN = 8;
+const KB = 1024, MB = KB * 1024, GB = MB * 1024;
+
+/* ───────────── State ───────────── */
+const S = {
+  theme: 'dark', stats: true, temps: true, bars: true, overlay: false, mini: false, opacity: 85,
+  unit: 'autoB', refresh: '1', custom: 1.5, position: 'right', menu: false, page: 'read'
+};
+let reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ───────────── Scene scaling (letterbox) ───────────── */
+const scene = $('#scene');
+let scale = 1;
+function fit() {
+  scale = Math.min(innerWidth / W, innerHeight / H);
+  const x = (innerWidth - W * scale) / 2, y = (innerHeight - H * scale) / 2;
+  scene.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
+}
+addEventListener('resize', () => { fit(); if (S.menu) positionMenu(); });
+fit();
+const toScene = e => { const r = scene.getBoundingClientRect(); return { x: (e.clientX - r.left) / scale, y: (e.clientY - r.top) / scale }; };
+
+/* Keyboard vs pointer: keyboard-initiated changes never animate */
+addEventListener('keydown', () => root.classList.add('kbd'), true);
+addEventListener('pointerdown', () => root.classList.remove('kbd'), true);
+const kbd = () => root.classList.contains('kbd');
+
+/* ───────────── Fake live data (Trace's model, with a one-minute history) ───────────── */
+const rnd = (a, b) => a + Math.random() * (b - a);
+const D = {
+  down: 0, up: 0, net: { mode: 'idle', left: 6, target: 20 * KB, ut: 40 * KB, upBurst: 0 },
+  cpu: 30, cm: { build: true, left: 20, target: 80 }, cpuT: 60,
+  gpu: 0, gm: { asleep: true, left: 14, target: 60 }, gpuT: null,
+  intel: 12, ram: 46, disk: 10, dm: { left: 2, target: 5 },
+  free: 60.8 * GB, total: 456.9 * GB, tDown: 4.82 * GB, tUp: 612 * MB
+};
+function step(dt) {
+  const n = D.net, sq = Math.sqrt(dt);
+  n.left -= dt;
+  if (n.left <= 0) { n.mode = n.mode === 'burst' ? 'idle' : 'burst'; n.left = n.mode === 'burst' ? rnd(8, 24) : rnd(4, 16); if (n.mode === 'burst') n.target = rnd(8, 40) * MB; }
+  if (n.mode === 'burst') { if (Math.random() < dt * .12) n.target = clamp(n.target * rnd(.6, 1.4), 4 * MB, 40 * MB); } else if (Math.random() < dt * .6) n.target = rnd(0, 60) * KB;
+  D.down += (n.target - D.down) * Math.min(1, dt * 1.1);
+  D.down = clamp(D.down * (1 + rnd(-.07, .07) * sq), 0, 40 * MB);
+  if (Math.random() < dt * .05) n.upBurst = rnd(3, 9);
+  if (n.upBurst > 0) { n.upBurst -= dt; if (Math.random() < dt) n.ut = rnd(.8, 5) * MB; }
+  else if (Math.random() < dt * .3) n.ut = n.mode === 'burst' ? rnd(150, 700) * KB : rnd(2, 80) * KB;
+  D.up += (n.ut - D.up) * Math.min(1, dt * 1.2);
+  D.up = clamp(D.up * (1 + rnd(-.15, .15) * sq), 0, 12 * MB);
+  D.tDown += D.down * dt; D.tUp += D.up * dt;
+  D.free = Math.max(GB, D.free - D.down * dt * .5);
+
+  const c = D.cm; c.left -= dt;
+  if (c.left <= 0) { c.build = !c.build; c.left = c.build ? rnd(10, 26) : rnd(6, 16); c.target = c.build ? rnd(70, 100) : rnd(5, 25); }
+  if (Math.random() < dt * .4) c.target = c.build ? rnd(70, 100) : rnd(5, 28);
+  D.cpu = clamp(D.cpu + (c.target - D.cpu) * Math.min(1, dt * 1.4) + rnd(-6, 6) * sq, 5, 100);
+  const ct = 44 + D.cpu * .53;
+  D.cpuT = clamp(D.cpuT + (ct - D.cpuT) * Math.min(1, dt * .4) + rnd(-.6, .6) * sq, 45, 97);
+
+  const g = D.gm; g.left -= dt;
+  if (g.left <= 0) { g.asleep = !g.asleep; g.left = g.asleep ? rnd(10, 24) : rnd(30, 70); if (!g.asleep) { D.gpuT = 40; D.gpu = 0; } }
+  if (g.asleep) { D.gpu = 0; D.gpuT = null; }
+  else {
+    if (Math.random() < dt * .25) g.target = Math.random() < .6 ? rnd(55, 100) : rnd(0, 20);
+    D.gpu = clamp(D.gpu + (g.target - D.gpu) * Math.min(1, dt * 1.2) + rnd(-5, 5) * sq, 0, 100);
+    const gt = 38 + D.gpu * .42, cur = D.gpuT ?? 40;
+    D.gpuT = clamp(cur + (gt - cur) * Math.min(1, dt * .35) + rnd(-.4, .4) * sq, 38, 80);
+  }
+  D.intel = clamp(D.intel + rnd(-5, 5) * sq, 2, 45);
+  D.ram = clamp(D.ram + rnd(-.8, .8) * sq + (c.build ? .12 : -.08) * dt, 40, 60);
+  const k = D.dm; k.left -= dt;
+  if (k.left <= 0) { k.target = Math.random() < .35 ? rnd(40, 100) : rnd(0, 8); k.left = rnd(1.5, 6); }
+  D.disk = clamp(D.disk + (k.target - D.disk) * Math.min(1, dt * 2.5) + rnd(-3, 3) * sq, 0, 100);
+}
+const N = 61;
+const HI = { down: [], up: [], cpuT: [], gpuT: [] };
+function record() {
+  HI.down.push(D.down); HI.up.push(D.up); HI.cpuT.push(D.cpuT); HI.gpuT.push(D.gpuT);
+  for (const k in HI) while (HI[k].length > N) HI[k].shift();
+}
+// a believable last minute: idle, a build heats up, the GPU wakes, a download starts
+for (let i = 0; i < N; i++) {
+  if (i === 22) { D.net.mode = 'burst'; D.net.left = 60; D.net.target = 26 * MB; }
+  if (i === 30) { D.gm.asleep = false; D.gm.left = 80; D.gm.target = 70; D.gpuT = 40; }
+  if (i === 6) { D.cm.build = true; D.cm.left = 80; D.cm.target = 88; }
+  step(1); record();
+}
+
+/* ───────────── Formatting ───────────── */
+const UNITS = {
+  autoB: b => b < 1000 ? [b, 'B/s', 1] : b < 1000 * KB ? [b / KB, 'KB/s', KB] : b < 1000 * MB ? [b / MB, 'MB/s', MB] : [b / GB, 'GB/s', GB],
+  autoBits: b => { const x = b * 8; return x < 1e3 ? [x, 'bps', 1 / 8] : x < 1e6 ? [x / 1e3, 'Kbps', 1e3 / 8] : x < 1e9 ? [x / 1e6, 'Mbps', 1e6 / 8] : [x / 1e9, 'Gbps', 1e9 / 8]; },
+  'Kbps': b => [b * 8 / 1e3, 'Kbps', 1e3 / 8],
+  'Mbps': b => [b * 8 / 1e6, 'Mbps', 1e6 / 8],
+  'KB/s': b => [b / KB, 'KB/s', KB],
+  'MB/s': b => [b / MB, 'MB/s', MB]
+};
+const VW = { autoB: 5, autoBits: 5, 'Kbps': 6, 'Mbps': 5, 'KB/s': 5, 'MB/s': 5 };
+function num(v, u) {
+  if (u === 'B/s' || u === 'bps') return String(Math.round(v));
+  if (v < 10 && (u === 'MB/s' || u === 'Mbps' || u === 'GB/s' || u === 'Gbps')) return v.toFixed(2);
+  return v < 100 ? v.toFixed(1) : String(Math.round(v));
+}
+function speed(b) { const [v, u] = UNITS[S.unit](b); return [num(v, u), u]; }
+function niceScale(b) {
+  const [v, u, f] = UNITS[S.unit](b);
+  const e = Math.pow(10, Math.floor(Math.log10(Math.max(v, 1e-9))));
+  const s = [1, 2, 4, 5, 8, 10].find(s => s * e >= v * .999) * e;
+  return { bytes: s * f, label: `${+s.toPrecision(3)} ${u}` };
+}
+function size(b) { return b >= GB ? (b / GB).toFixed(b >= 100 * GB ? 1 : 2) + ' GB' : Math.round(b / MB) + ' MB'; }
+/* One rule everywhere: colour starts at 70 °C, warm, then hot from 88 °C */
+const heat = t => t == null ? '' : t >= 88 ? 'hot' : t >= 70 ? 'warm' : '';
+const setHeat = (el, t) => { const h = heat(t); if (h) el.dataset.heat = h; else delete el.dataset.heat; };
+const setHeatCls = (el, t) => { const h = heat(t); el.classList.toggle('warm', h === 'warm'); el.classList.toggle('hot', h === 'hot'); };
+const setV = (el, v) => el.style.setProperty('--v', clamp(v / 100, 0, 1).toFixed(3));
+
+/* heat ramp (Trace): neutral steps until 70 °C, then amber to ember */
+const RAMP = {
+  dark: [[38, [40, 41, 45]], [55, [58, 59, 64]], [70, [92, 92, 96]], [78, [176, 124, 54]], [86, [226, 150, 60]], [92, [236, 104, 62]], [97, [232, 72, 58]]],
+  light: [[38, [234, 234, 236]], [55, [214, 214, 218]], [70, [176, 176, 182]], [78, [222, 170, 96]], [86, [214, 132, 44]], [92, [208, 88, 40]], [97, [190, 52, 36]]]
+};
+function heatRGB(t) {
+  const r = RAMP[S.theme];
+  if (t <= r[0][0]) return `rgb(${r[0][1]})`;
+  for (let i = 1; i < r.length; i++) if (t <= r[i][0]) {
+    const [t0, a] = r[i - 1], [t1, b] = r[i], k = (t - t0) / (t1 - t0);
+    return `rgb(${a.map((x, j) => Math.round(x + (b[j] - x) * k))})`;
+  }
+  return `rgb(${r[r.length - 1][1]})`;
+}
+
+/* smooth monotone path (no overshoot below the axis) */
+function monotone(p) {
+  const n = p.length, m = new Array(n).fill(0), d = [];
+  for (let i = 0; i < n - 1; i++) d.push((p[i + 1][1] - p[i][1]) / (p[i + 1][0] - p[i][0]));
+  m[0] = d[0]; m[n - 1] = d[n - 2];
+  for (let i = 1; i < n - 1; i++) m[i] = d[i - 1] * d[i] <= 0 ? 0 : 3 * (d[i - 1] + d[i]) / ((2 * d[i] + d[i - 1]) / d[i - 1] + (d[i] + 2 * d[i - 1]) / d[i]);
+  let s = `M${p[0][0].toFixed(1)},${p[0][1].toFixed(1)}`;
+  for (let i = 0; i < n - 1; i++) {
+    const h = (p[i + 1][0] - p[i][0]) / 3;
+    s += `C${(p[i][0] + h).toFixed(1)},${(p[i][1] + m[i] * h).toFixed(1)} ${(p[i + 1][0] - h).toFixed(1)},${(p[i + 1][1] - m[i + 1] * h).toFixed(1)} ${p[i + 1][0].toFixed(1)},${p[i + 1][1].toFixed(1)}`;
+  }
+  return s;
+}
+
+/* ───────────── Render: trace (download above the line, upload below) ───────────── */
+const TW = 344, Y0 = 70, HD = 56, HU = 24, STEP = TW / (N - 2);
+function shift(el, dx, dur) {
+  if (reduce || dur <= 0) { el.style.transition = 'none'; el.style.transform = ''; return; }
+  el.style.transition = 'none';
+  el.style.transform = `translateX(${dx}px)`;
+  el.getBoundingClientRect();
+  el.style.transition = `transform ${dur}ms var(--ease-out)`;
+  el.style.transform = 'translateX(0)';
+}
+function setY(el, y, dur) {
+  el.style.transition = reduce || dur <= 0 ? 'none' : `transform ${dur}ms var(--ease-out)`;
+  el.style.transform = `translateY(${y.toFixed(1)}px)`;
+}
+function renderTrace(dur) {
+  const sd = niceScale(Math.max(...HI.down, 16 * KB)), su = niceScale(Math.max(...HI.up, 16 * KB));
+  const pd = HI.down.map((v, i) => [(i - 1) * STEP, Y0 - Math.min(1, v / sd.bytes) * HD]);
+  const pu = HI.up.map((v, i) => [(i - 1) * STEP, Y0 + Math.min(1, v / su.bytes) * HU]);
+  const ld = monotone(pd), lu = monotone(pu);
+  const x0 = pd[0][0].toFixed(1), x1 = pd[N - 1][0].toFixed(1);
+  $('#dLine').setAttribute('d', ld); $('#dArea').setAttribute('d', `${ld}L${x1},${Y0}L${x0},${Y0}Z`);
+  $('#uLine').setAttribute('d', lu); $('#uArea').setAttribute('d', `${lu}L${x1},${Y0}L${x0},${Y0}Z`);
+  $('#dMax').textContent = sd.label; $('#uMax').textContent = su.label;
+  shift($('#trG'), STEP, dur);
+  setY($('#dTick'), pd[N - 1][1], dur); setY($('#uTick'), pu[N - 1][1], dur);
+}
+
+/* ───────────── Render: heat ribbon ───────────── */
+const RX = 36, RW = 264, CW = RW / (N - 1);
+const rbG = $('#rbG'), cells = { cpuT: [], gpuT: [] };
+(function buildRibbon() {
+  const ns = 'http://www.w3.org/2000/svg';
+  [['cpuT', 0], ['gpuT', 16]].forEach(([k, y]) => {
+    for (let i = 0; i < N; i++) {
+      const r = document.createElementNS(ns, 'rect');
+      r.setAttribute('x', (RX + (i - 1) * CW).toFixed(2)); r.setAttribute('y', y);
+      r.setAttribute('width', (CW + .4).toFixed(2)); r.setAttribute('height', 12);
+      rbG.appendChild(r); cells[k].push(r);
+    }
+  });
+})();
+function renderRibbon(dur) {
+  for (const k of ['cpuT', 'gpuT']) HI[k].forEach((t, i) => {
+    const r = cells[k][i];
+    if (t == null) { r.setAttribute('fill', 'var(--track)'); r.setAttribute('fill-opacity', '.5'); }
+    else { r.setAttribute('fill', heatRGB(t)); r.removeAttribute('fill-opacity'); }
+  });
+  const c = $('#rbCpu'), g = $('#rbGpu');
+  c.textContent = Math.round(D.cpuT) + '°'; setHeatCls(c, D.cpuT);
+  g.textContent = D.gpuT == null ? 'off' : Math.round(D.gpuT) + '°'; setHeatCls(g, D.gpuT);
+  shift(rbG, CW, dur);
+}
+
+/* ───────────── Render: widget, overlay, miniature, menu (numbers snap; bars ease) ───────────── */
+const el = {
+  vUp: $('#vUp'), vDn: $('#vDn'), uUp: $('#uUp'), uDn: $('#uDn'), lnUp: $('#lnUp'), lnDn: $('#lnDn'), net: $('#net'),
+  cells: Object.fromEntries($$('.cell').map(c => [c.dataset.k, { v: $('.v', c), t: $('.t', c), b: $('.scale', c) }])),
+  ovRows: Object.fromEntries($$('.ov-row').map(c => [c.dataset.k, { row: c, v: $('.v', c), t: $('.t', c), b: $('.scale', c) }])),
+  mini: Object.fromEntries($$('.ov-mini .mb i').map(i => [i.dataset.k, i])),
+  miniL: $('#miniL'), miniV: $('#miniV'), miniT: $('#miniT'),
+};
+const LABEL = { cpu: 'CPU', gpu: 'GPU', ram: 'RAM', disk: 'DISK' };
+let busiest = 'cpu';
+function pickBusiest() {
+  const u = { cpu: D.cpu, gpu: D.gpuT == null ? -1 : D.gpu, ram: D.ram, disk: D.disk };
+  // hysteresis: a challenger must lead by 12 points, so the readout doesn't flicker between near-equal metrics
+  if (busiest === 'gpu' && D.gpuT == null) busiest = 'cpu';
+  for (const k in u) if (u[k] > u[busiest] + 12) busiest = k;
+  return u;
+}
+function render(dur = 240) {
+  const [uv, uu] = speed(D.up), [dv, du] = speed(D.down);
+  el.vUp.textContent = uv; el.uUp.textContent = uu; el.vDn.textContent = dv; el.uDn.textContent = du;
+  el.lnUp.classList.toggle('active', D.up > 100 * KB);
+  el.lnDn.classList.toggle('active', D.down > 100 * KB);
+  el.net.style.setProperty('--vw', VW[S.unit] + 'ch');
+
+  const asleep = D.gpuT == null, c = el.cells;
+  c.cpu.v.textContent = Math.round(D.cpu) + '%'; c.cpu.t.textContent = Math.round(D.cpuT) + '°'; setHeat(c.cpu.t, D.cpuT); setV(c.cpu.b, D.cpu);
+  c.gpu.v.textContent = asleep ? 'off' : Math.round(D.gpu) + '%'; c.gpu.v.classList.toggle('muted', asleep);
+  c.gpu.t.textContent = asleep ? '' : Math.round(D.gpuT) + '°'; setHeat(c.gpu.t, D.gpuT); setV(c.gpu.b, D.gpu); c.gpu.b.classList.toggle('off', asleep);
+  c.ram.v.textContent = Math.round(D.ram) + '%'; setV(c.ram.b, D.ram);
+  c.disk.v.textContent = Math.round(D.disk) + '%'; setV(c.disk.b, D.disk);
+
+  // overlay
+  const o = el.ovRows, used = 31.0 * D.ram / 100;
+  o.cpu.v.textContent = Math.round(D.cpu) + '%'; o.cpu.t.textContent = Math.round(D.cpuT) + '°C'; setHeat(o.cpu.t, D.cpuT); setV(o.cpu.b, D.cpu);
+  o.gpu.row.classList.toggle('sleep', asleep);
+  o.gpu.v.textContent = asleep ? 'asleep' : Math.round(D.gpu) + '%'; o.gpu.v.classList.toggle('muted', asleep);
+  o.gpu.t.textContent = asleep ? '' : Math.round(D.gpuT) + '°C'; setHeat(o.gpu.t, D.gpuT); setV(o.gpu.b, D.gpu); o.gpu.b.classList.toggle('off', asleep);
+  o.ram.v.textContent = Math.round(D.ram) + '%'; o.ram.t.textContent = used.toFixed(1) + ' GB'; setV(o.ram.b, D.ram);
+  o.disk.v.textContent = Math.round(D.disk) + '%'; o.disk.t.textContent = Math.round(D.free / GB) + ' GB'; setV(o.disk.b, D.disk);
+
+  // miniature: four bars + the busiest metric
+  const u = pickBusiest();
+  for (const k in el.mini) el.mini[k].style.setProperty('--v', clamp(Math.max(u[k], 0) / 100, .06, 1).toFixed(3));
+  el.miniL.textContent = LABEL[busiest];
+  el.miniV.textContent = Math.round(Math.max(u[busiest], 0)) + '%';
+  const bt = busiest === 'cpu' ? D.cpuT : busiest === 'gpu' ? D.gpuT : null;
+  el.miniT.textContent = bt == null ? '' : Math.round(bt) + '°'; setHeat(el.miniT, bt);
+
+  if (S.menu) renderMenu(dur);
+}
+function renderMenu(dur) {
+  const [dv, du] = speed(D.down), [uv, uu] = speed(D.up);
+  $('#mDown').textContent = dv; $('#mDownU').textContent = du;
+  $('#mUp').textContent = uv; $('#mUpU').textContent = uu;
+  $('#tdDown').textContent = size(D.tDown); $('#tdUp').textContent = size(D.tUp);
+  const hc = t => { const h = heat(t); return h ? ` class="${h}"` : ''; };
+  const used = 31.0 * D.ram / 100, asleep = D.gpuT == null;
+  const html = {
+    cpu: `${Math.round(D.cpu)}%<i> · </i><i${hc(D.cpuT)}>${Math.round(D.cpuT)} °C</i>`,
+    ram: `${used.toFixed(1)} GB<i> of 31.0 GB · </i>${Math.round(D.ram)}%`,
+    disk: `${Math.round(D.disk)}%<i> · ${(D.free / GB).toFixed(1)} GB free</i>`,
+    gpu: asleep ? '<span class="muted">Asleep</span>' : `${Math.round(D.gpu)}%<i> · </i><i${hc(D.gpuT)}>${Math.round(D.gpuT)} °C</i>`,
+    igpu: `${Math.round(D.intel)}%<i> active</i>`
+  };
+  const val = { cpu: D.cpu, ram: D.ram, disk: D.disk, gpu: D.gpu, igpu: D.intel };
+  $$('#pgRead .ro').forEach(r => {
+    const k = r.dataset.k, sc = $('.scale', r);
+    $('.nv', r).innerHTML = html[k];
+    setV(sc, val[k]); sc.classList.toggle('off', k === 'gpu' && asleep);
+  });
+  renderTrace(dur); renderRibbon(dur);
+}
+
+/* ───────────── Ticker at the refresh rate (re-arms, so a new rate applies at once) ───────────── */
+let timer;
+const interval = () => (S.refresh === 'custom' ? clamp(+S.custom || 1, .25, 10) : +S.refresh) * 1000;
+function setBarDuration() { root.style.setProperty('--t-bar', Math.round(Math.min(240, interval() * .8)) + 'ms'); }
+function loop() {
+  clearTimeout(timer); setBarDuration();
+  const ms = interval();
+  timer = setTimeout(() => { step(ms / 1000); record(); render(Math.min(240, ms * .8)); loop(); }, ms);
+}
+
+/* ───────────── Springs (response/damping; port: a Clutter.Timeline stepping the same ODE) ───────────── */
+class Spring {
+  constructor(v, eps = .05) { this.v = v; this.t = v; this.vel = 0; this.eps = eps; this.active = false; this.cfg(.4, 1); }
+  cfg(response, damping) { this.k = (2 * Math.PI / response) ** 2; this.c = 4 * Math.PI * damping / response; return this; }
+  to(t, o = {}) {
+    if (o.response) this.cfg(o.response, o.damping ?? 1);
+    if (o.velocity !== undefined) this.vel = o.velocity;
+    this.t = t;
+    if (reduce || o.instant) { this.v = t; this.vel = 0; this.active = false; Loop.kick(); return; }
+    this.active = true; Loop.kick();
+  }
+  set(v) { this.v = v; this.t = v; this.vel = 0; this.active = false; }
+  step(dt) {
+    const n = Math.ceil(dt * 240), h = dt / n;
+    for (let i = 0; i < n; i++) { const a = -this.k * (this.v - this.t) - this.c * this.vel; this.vel += a * h; this.v += this.vel * h; }
+    if (Math.abs(this.vel) < this.eps * 4 && Math.abs(this.v - this.t) < this.eps) { this.v = this.t; this.vel = 0; this.active = false; }
+  }
+}
+const Loop = {
+  springs: [], running: false, last: 0, onFrame: null,
+  kick() { if (this.running) return; this.running = true; this.last = performance.now(); requestAnimationFrame(this.frame); },
+  frame: now => {
+    const L = Loop, dt = Math.min((now - L.last) / 1000, 1 / 30); L.last = now;
+    let any = false;
+    for (const s of L.springs) if (s.active) { s.step(dt); any = any || s.active; }
+    L.onFrame && L.onFrame();
+    if (any) requestAnimationFrame(L.frame); else L.running = false;   // no idle loop: sleeps when settled
+  },
+};
+const rubber = (over, dim, c = .55) => (over * dim * c) / (dim + c * Math.abs(over));
+const band = (x, lo, hi, dim) => x < lo ? lo - rubber(lo - x, dim) : x > hi ? hi + rubber(x - hi, dim) : x;
+const project = (v, d = .99) => (v / 1000) * d / (1 - d);
+
+/* ───────────── Floating overlay (Vernier) ───────────── */
+const ov = $('#ov'), ovShell = $('#ovShell'), ovFull = $('#ovFull'), ovMini = $('#ovMini'), ovBtn = $('#ovBtn'), ovGrip = $('#ovGrip');
+const O = {
+  fx: new Spring(0, .05), fy: new Spring(0, .05),   // full-rect top-left, scene px
+  s: new Spring(1, .0005),                          // content scale (font-size)
+  p: new Spring(1, .001),                           // 0 = miniature, 1 = full
+  h: 'r', v: 't',                                   // anchor corner (where the button lives)
+  hover: false, suppress: false, dragging: false, resizing: false, leaveT: 0,
+  sizeKey: '', F: { w: 0, h: 0 }, M: { w: 0, h: 0 },
+};
+Loop.springs.push(O.fx, O.fy, O.s, O.p);
+
+function measure() {
+  const key = O.s.v.toFixed(4);
+  if (key === O.sizeKey) return;
+  O.sizeKey = key;
+  ov.style.fontSize = (13 * O.s.v) + 'px';
+  O.F = { w: ovFull.offsetWidth, h: ovFull.offsetHeight };
+  O.M = { w: ovMini.offsetWidth, h: ovMini.offsetHeight };
+}
+const bounds = () => ({ x0: MARGIN, y0: MARGIN, x1: W - MARGIN - O.F.w, y1: H - BAR - MARGIN - O.F.h });
+
+function placeOverlay() {
+  measure();
+  const P = clamp(O.p.v, 0, 1.04), F = O.F, M = O.M;
+  const w = M.w + (F.w - M.w) * P, h = M.h + (F.h - M.h) * P;
+  const ax = O.h === 'r' ? O.fx.v + F.w : O.fx.v, ay = O.v === 'b' ? O.fy.v + F.h : O.fy.v;
+  const left = O.h === 'r' ? ax - w : ax, top = O.v === 'b' ? ay - h : ay;
+  ov.style.width = w + 'px'; ov.style.height = h + 'px';
+  ov.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+  ovShell.style.transformOrigin = `${ax}px ${ay}px`;
+  // the miniature leaves early, the full view arrives late, so the two never read as a double image
+  const Pc = clamp(O.p.v, 0, 1);
+  ovMini.style.opacity = clamp(1 - Pc / .4, 0, 1);
+  ovFull.style.opacity = clamp((Pc - .35) / .55, 0, 1);
+  ovMini.style.visibility = Pc > .45 ? 'hidden' : 'visible';
+  ovFull.style.visibility = Pc < .3 ? 'hidden' : 'visible';
+  ov.classList.toggle('is-collapsed', Pc < .98);
+}
+Loop.onFrame = placeOverlay;
+
+let ovOpScrub = null;
+function syncOpacity() {
+  ov.style.opacity = O.hover || O.dragging || O.resizing || ovOpScrub ? 1 : S.opacity / 100;
+  $('#ovOpV').textContent = S.opacity;
+}
+
+const EXPAND = { response: .30, damping: .86 }, COLLAPSE = { response: .26, damping: 1 };
+ov.addEventListener('pointerenter', () => {
+  O.hover = true; ov.classList.add('hover'); clearTimeout(O.leaveT); syncOpacity();
+  if (S.mini && !O.suppress) O.p.to(1, EXPAND);
+});
+ov.addEventListener('pointerleave', () => {
+  if (O.dragging || O.resizing) return;
+  O.hover = false; ov.classList.remove('hover'); syncOpacity();
+  O.suppress = false;
+  clearTimeout(O.leaveT);
+  // a short grace period: crossing a gap doesn't fold it away
+  O.leaveT = setTimeout(() => { if (S.mini && !O.hover && !O.dragging) O.p.to(0, COLLAPSE); }, 140);
+});
+ovBtn.addEventListener('click', e => { e.stopPropagation(); setMini(!S.mini, { fromButton: true }); });
+function setMini(on, { fromButton = false, instant = false } = {}) {
+  S.mini = on;
+  ov.classList.toggle('is-mini', on);
+  if (on) {
+    // the pointer is on the button, which stays put: fold now, don't reopen until the pointer leaves once
+    if (fromButton || O.hover) O.suppress = true;
+    O.p.to(0, { ...COLLAPSE, instant });
+  } else O.p.to(1, { ...EXPAND, instant });
+  applySettings();
+}
+
+// Drag: 1:1 from the grab point, rubber-band at screen edges, thrown with momentum
+let drag = null, resize = null;
+ov.addEventListener('pointerdown', e => {
+  if (e.button !== 0 || drag || O.resizing) return;
+  if (e.target.closest('.ov-btn, .ov-grip, .ov-op')) return;
+  ov.setPointerCapture(e.pointerId);
+  const p = toScene(e);
+  drag = { id: e.pointerId, sx: p.x, sy: p.y, fx: O.fx.v, fy: O.fy.v, hist: [{ t: performance.now(), x: p.x, y: p.y }], moved: false };
+  O.fx.set(O.fx.v); O.fy.set(O.fy.v);   // catch it mid-flight
+});
+ov.addEventListener('pointermove', e => {
+  if (drag && e.pointerId === drag.id) {
+    const p = toScene(e);
+    if (!drag.moved && Math.hypot(p.x - drag.sx, p.y - drag.sy) < 3) return;
+    if (!drag.moved) { drag.moved = true; O.dragging = true; ov.classList.add('dragging'); syncOpacity(); }
+    const b = bounds();
+    O.fx.set(band(drag.fx + p.x - drag.sx, b.x0, b.x1, 160));
+    O.fy.set(band(drag.fy + p.y - drag.sy, b.y0, b.y1, 160));
+    drag.hist.push({ t: performance.now(), x: p.x, y: p.y }); if (drag.hist.length > 8) drag.hist.shift();
+    Loop.kick(); placeOverlay();
+  } else if (resize && e.pointerId === resize.id) onResizeMove(e);
+});
+function outside(e) { const r = ov.getBoundingClientRect(); return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom; }
+function endDrag(e) {
+  if (!drag || e.pointerId !== drag.id) return;
+  const d = drag; drag = null;
+  if (!d.moved) return;
+  const now = performance.now(), recent = d.hist.filter(h => now - h.t < 100);
+  let vx = 0, vy = 0;
+  if (recent.length > 1) { const a = recent[0], z = recent[recent.length - 1], dt = Math.max(16, z.t - a.t) / 1000; vx = (z.x - a.x) / dt; vy = (z.y - a.y) / dt; }
+  vx = clamp(vx, -5000, 5000); vy = clamp(vy, -5000, 5000);
+  const b = bounds();
+  const px = O.fx.v + project(vx), py = O.fy.v + project(vy);
+  const tx = clamp(px, b.x0, b.x1), ty = clamp(py, b.y0, b.y1);
+  O.fx.to(tx, { response: .42, damping: px !== tx ? .8 : 1, velocity: vx });
+  O.fy.to(ty, { response: .42, damping: py !== ty ? .8 : 1, velocity: vy });
+  O.dragging = false; ov.classList.remove('dragging');
+  updateCorner(tx, ty);
+  if (outside(e)) ov.dispatchEvent(new PointerEvent('pointerleave'));
+  syncOpacity();
+}
+ov.addEventListener('pointerup', e => { endDrag(e); endResize(e); });
+ov.addEventListener('pointercancel', e => { endDrag(e); endResize(e); });
+
+// The anchor corner faces the nearest screen corner, so the miniature always unfolds into the screen,
+// never off it: it never has to shift away from the cursor and can't flicker at an edge.
+function updateCorner(tx, ty) {
+  if (O.p.v < .98 && O.p.t < 1) return;
+  const cx = tx + O.F.w / 2, cy = ty + O.F.h / 2;
+  const h = cx > W / 2 ? 'r' : 'l', v = cy > (H - BAR) / 2 ? 'b' : 't';
+  if (h === O.h && v === O.v) return;
+  const els = [ovBtn, $('.ov-head', ovFull), $('.ov-rows', ovFull)];
+  const before = els.map(x => x.getBoundingClientRect());
+  O.h = h; O.v = v; ov.dataset.h = h; ov.dataset.v = v;
+  placeOverlay();
+  if (reduce) return;
+  els.forEach((x, i) => {
+    const a = x.getBoundingClientRect();
+    const dx = (before[i].left - a.left) / scale, dy = (before[i].top - a.top) / scale;
+    if (Math.abs(dx) + Math.abs(dy) < .5) return;
+    x.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 240, easing: 'cubic-bezier(0.77, 0, 0.175, 1)' });
+  });
+}
+
+// Resize from the bottom-right corner: content scales via font-size (crisp), rubber-banded at limits
+const S_MIN = .8, S_MAX = 1.8;
+ovGrip.addEventListener('pointerdown', e => {
+  if (e.button !== 0 || drag || resize) return;
+  e.stopPropagation();
+  ov.setPointerCapture(e.pointerId);
+  const p = toScene(e);
+  O.s.set(O.s.v);
+  resize = { id: e.pointerId, sx: p.x, sy: p.y, s0: O.s.v, F0: { ...O.F }, fx: O.fx.v, fy: O.fy.v };
+  O.resizing = true; ov.classList.add('resizing'); syncOpacity();
+});
+function sMaxFit(r) { return Math.min(S_MAX, r.s0 * Math.min((W - MARGIN - r.fx) / r.F0.w, (H - BAR - MARGIN - r.fy) / r.F0.h)); }
+function onResizeMove(e) {
+  const r = resize, p = toScene(e);
+  const raw = r.s0 * (((r.F0.w + p.x - r.sx) / r.F0.w) + ((r.F0.h + p.y - r.sy) / r.F0.h)) / 2;
+  O.s.set(band(raw, S_MIN, sMaxFit(r), .5));
+  O.fx.set(r.fx); O.fy.set(r.fy);   // top-left stays where it is
+  Loop.kick(); placeOverlay();
+}
+function endResize(e) {
+  if (!resize || e.pointerId !== resize.id) return;
+  const r = resize; resize = null;
+  O.s.to(clamp(O.s.v, S_MIN, sMaxFit(r)), { response: .3, damping: 1 });
+  O.resizing = false; ov.classList.remove('resizing');
+  setTimeout(() => { measure(); updateCorner(O.fx.v, O.fy.v); }, 360);
+  if (outside(e)) ov.dispatchEvent(new PointerEvent('pointerleave'));
+  syncOpacity();
+}
+
+// Opacity scrub on the overlay itself: drag sideways or scroll
+const ovOp = $('#ovOp');
+ovOp.addEventListener('pointerdown', e => {
+  e.stopPropagation(); ovOp.setPointerCapture(e.pointerId);
+  ovOpScrub = { x: e.clientX, o: S.opacity }; ovOp.classList.add('scrub'); syncOpacity();
+});
+ovOp.addEventListener('pointermove', e => { if (ovOpScrub) setOpacity(Math.round(clamp(ovOpScrub.o + (e.clientX - ovOpScrub.x) / scale / 1.5, 20, 100))); });
+const endScrub = () => { if (!ovOpScrub) return; ovOpScrub = null; ovOp.classList.remove('scrub'); syncOpacity(); };
+ovOp.addEventListener('pointerup', endScrub); ovOp.addEventListener('pointercancel', endScrub);
+ov.addEventListener('wheel', e => { if (!e.target.closest('.ov-head, .ov-mini')) return; e.preventDefault(); setOpacity(clamp(S.opacity + (e.deltaY < 0 ? 5 : -5), 20, 100)); }, { passive: false });
+function setOpacity(v) {
+  S.opacity = v;
+  const r = $('#opRange'); r.value = v; r.style.setProperty('--p', ((v - 20) / 80 * 100) + '%'); $('#opOut').textContent = v + '%';
+  syncOpacity();
+}
+
+/* ───────────── Menu ───────────── */
+const menu = $('#menu'), widget = $('#widget'), pgRead = $('#pgRead'), pgSet = $('#pgSet');
+function positionMenu() {
+  const sr = scene.getBoundingClientRect(), wr = widget.getBoundingClientRect();
+  const cx = (wr.left + wr.width / 2 - sr.left) / scale;
+  const mw = menu.offsetWidth;
+  const left = clamp(cx - mw / 2, MARGIN, W - MARGIN - mw);
+  menu.style.left = left + 'px';
+  menu.style.transformOrigin = `${cx - left}px 100%`;   // grows out of the widget, not out of its own centre
+}
+function snapMenu() { menu.classList.add('snap'); menu.getBoundingClientRect(); requestAnimationFrame(() => requestAnimationFrame(() => menu.classList.remove('snap'))); }
+function setMenu(open, { instant = false } = {}) {
+  if (open === S.menu) return;
+  S.menu = open;
+  if (open) { renderMenu(0); setPage('read', { instant: true }); positionMenu(); }
+  if (instant) snapMenu();
+  menu.classList.toggle('open', open);
+  menu.setAttribute('aria-hidden', String(!open));
+  widget.setAttribute('aria-expanded', String(open));
+  syncCard();
+}
+/* Pages: Trace's settings page, Vernier's pane motion (height by distance, crossfade, 8px in reading direction) */
+function setPage(p, { instant = false } = {}) {
+  S.page = p;
+  const inn = p === 'read' ? pgRead : pgSet;
+  const h1 = inn.offsetHeight;
+  if (instant || kbd() || !S.menu) {
+    snapMenu();
+    pgRead.classList.toggle('off-l', p !== 'read'); pgSet.classList.toggle('off-r', p !== 'set');
+    menu.style.height = h1 + 'px';
+  } else {
+    const h0 = menu.offsetHeight;
+    menu.style.setProperty('--t-h', Math.round(clamp(Math.abs(h1 - h0) * .9, 160, 260)) + 'ms');
+    pgRead.classList.toggle('off-l', p !== 'read'); pgSet.classList.toggle('off-r', p !== 'set');
+    menu.style.height = h1 + 'px';
+  }
+  if (p === 'set') updateSegs();
+  syncCard();
+}
+widget.addEventListener('click', e => setMenu(!S.menu, { instant: e.detail === 0 }));   // keyboard opens instantly
+$('#toSettings').addEventListener('click', () => setPage('set'));
+$('#toRead').addEventListener('click', () => setPage('read'));
+addEventListener('keydown', e => { if (e.key === 'Escape' && S.menu) { setMenu(false, { instant: true }); widget.focus(); } });
+scene.addEventListener('pointerdown', e => { if (S.menu && !e.target.closest('#menu, #widget, #ov')) setMenu(false); });
+
+/* Segmented controls: Trace's look, one travelling indicator (Vernier) */
+const segs = $$('.seg').map(host => {
+  const ind = document.createElement('i'); ind.className = 'seg-ind'; host.prepend(ind);
+  const btns = $$('button', host), key = host.dataset.key;
+  host.addEventListener('click', e => { const b = e.target.closest('button'); if (b) choose(key, b.dataset.val); });
+  host.addEventListener('keydown', e => {
+    const d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+    if (!d) return; e.preventDefault();
+    const i = btns.findIndex(b => b.dataset.val === String(S[key]));
+    const n = btns[(i + d + btns.length) % btns.length]; choose(key, n.dataset.val); n.focus();
+  });
+  return { host, ind, btns, key, first: true };
+});
+function updateSeg(seg) {
+  let active = null;
+  seg.btns.forEach(b => { const on = b.dataset.val === String(S[seg.key]); b.setAttribute('aria-pressed', String(on)); b.tabIndex = on ? 0 : -1; if (on) active = b; });
+  if (!active || !active.offsetWidth) return;
+  if (seg.first) seg.ind.style.transition = 'none';
+  seg.ind.style.width = active.offsetWidth + 'px'; seg.ind.style.height = active.offsetHeight + 'px';
+  seg.ind.style.transform = `translate(${active.offsetLeft}px, ${active.offsetTop}px)`;
+  if (seg.first) { seg.ind.offsetWidth; seg.ind.style.transition = ''; seg.first = false; }
+}
+const updateSegs = () => segs.forEach(updateSeg);
+function choose(key, val) {
+  if (String(S[key]) === val) return;
+  if (key === 'position') setPosition(val);
+  else S[key] = val;
+  applySettings();
+  if (key === 'unit') render(0);
+  if (key === 'refresh') loop();
+}
+$('#customIn').addEventListener('change', e => { S.custom = clamp(+e.target.value || 1, .25, 10); e.target.value = S.custom; applySettings(); loop(); });
+$('#opRange').addEventListener('input', e => setOpacity(+e.target.value));
+
+/* Switches, with dependencies */
+$$('.sw').forEach(b => b.addEventListener('click', () => {
+  const k = b.dataset.key;
+  if (k === 'mini') setMini(!S.mini);
+  else { S[k] = !S[k]; applySettings(); }
+  if (S.menu) positionMenu();
+}));
+
+/* Position in the bar: the widget (and its open menu) glide to the new slot */
+function setPosition(pos, { instant = false } = {}) {
+  S.position = pos;
+  const slot = $({ left: '#slotLeft', center: '#slotCenter', right: '#slotRight' }[pos]);
+  const b = widget.getBoundingClientRect(), mb = menu.getBoundingClientRect();
+  slot.appendChild(widget);
+  if (S.menu) positionMenu();
+  if (instant || reduce || kbd()) return;
+  const a = widget.getBoundingClientRect(), ma = menu.getBoundingClientRect();
+  const ease = 'cubic-bezier(0.77, 0, 0.175, 1)';
+  widget.animate([{ transform: `translateX(${(b.left - a.left) / scale}px)` }, { transform: 'none' }], { duration: 260, easing: ease });
+  if (S.menu) menu.animate([{ transform: `translateX(${(mb.left - ma.left) / scale}px)` }, { transform: 'none' }], { duration: 260, easing: ease });
+}
+
+/* Theme */
+function setTheme(t, instant = false) {
+  S.theme = t;
+  if (!instant && !reduce) { root.classList.add('theming'); clearTimeout(setTheme._t); setTheme._t = setTimeout(() => root.classList.remove('theming'), 280); }
+  root.dataset.theme = t;
+  if (S.menu) renderRibbon(0);
+  syncCard();
+}
+
+/* Keep every control and surface in sync with state */
+function applySettings() {
+  root.classList.toggle('temps', S.temps); root.classList.toggle('bars', S.bars);
+  $('#stats').hidden = !S.stats; $('#wDiv').hidden = !S.stats;
+  $$('.sw').forEach(b => b.setAttribute('aria-checked', String(!!S[b.dataset.key])));
+  $$('.srow[data-parent]').forEach(r => {
+    const p = r.dataset.parent, on = p === 'overlay' ? S.stats && S.overlay : S[p];
+    r.classList.toggle('dis', !on);
+    $$('button, input', r).forEach(i => i.disabled = !on);
+  });
+  updateSegs();
+  $('#customBox').classList.toggle('off', S.refresh !== 'custom');
+  const rs = S.refresh === 'custom' ? S.custom : S.refresh;
+  $('#rateLbl').textContent = `every ${rs} s`;
+  setOpacity(S.opacity);
+  const show = S.stats && S.overlay;
+  ovShell.classList.toggle('on', show);
+  if (!show) { O.hover = false; ov.classList.remove('hover'); }
+  O.sizeKey = ''; placeOverlay();
+  syncCard();
+}
+function syncCard() {
+  const show = S.stats && S.overlay;
+  const pressed = { menu: S.menu && S.page === 'read', settings: S.menu && S.page === 'set', overlay: show && !S.mini, mini: show && S.mini, stats: S.stats, theme: S.theme === 'light', reduce };
+  $$('#ctrl button').forEach(b => b.setAttribute('aria-pressed', String(!!pressed[b.dataset.c])));
+}
+
+/* ───────────── Concept card ───────────── */
+$('#cardToggle').addEventListener('click', () => {
+  const card = $('#card'), body = $('#cardBody'), open = card.classList.contains('collapsed');
+  const h = body.scrollHeight;
+  body.style.height = (open ? 0 : h) + 'px'; body.offsetHeight;
+  body.style.height = (open ? h : 0) + 'px'; body.style.opacity = open ? '1' : '0';
+  card.classList.toggle('collapsed', !open);
+  $('#cardToggle').setAttribute('aria-expanded', String(open));
+  clearTimeout(body._t); body._t = setTimeout(() => { if (open) body.style.height = ''; }, 240);
+});
+$('#ctrl').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const c = b.dataset.c;
+  if (c === 'menu') setMenu(!(S.menu && S.page === 'read'));
+  if (c === 'settings') { if (S.menu && S.page === 'set') setMenu(false); else { if (!S.menu) setMenu(true); setPage('set'); } }
+  if (c === 'overlay') { const on = S.stats && S.overlay && !S.mini; S.stats = true; S.overlay = !on; if (S.mini) setMini(false); else applySettings(); }
+  if (c === 'mini') { const on = S.stats && S.overlay && S.mini; S.stats = true; S.overlay = true; setMini(!on); }
+  if (c === 'stats') { S.stats = !S.stats; applySettings(); }
+  if (c === 'theme') setTheme(S.theme === 'light' ? 'dark' : 'light');
+  if (c === 'reduce') { reduce = !reduce; root.classList.toggle('reduce', reduce); syncCard(); }
+});
+
+/* ───────────── Clock ───────────── */
+function clock() {
+  const d = new Date();
+  $('#clkT').textContent = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  $('#clkD').textContent = d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+}
+clock(); setInterval(clock, 15000);
+
+/* ───────────── URL hash states: #menu #settings #overlay #mini #peek #light #nostats #left #center #nocard ───────────── */
+function applyHash() {
+  const f = new Set(location.hash.replace('#', '').split(',').filter(Boolean));
+  root.classList.add('instant');
+  setTheme(f.has('light') ? 'light' : 'dark', true);
+  S.stats = !f.has('nostats');
+  S.overlay = f.has('overlay') || f.has('mini') || f.has('peek');
+  ['left', 'center', 'right'].forEach(p => { if (f.has(p)) setPosition(p, { instant: true }); });
+  setMini(f.has('mini') || f.has('peek'), { instant: true });
+  if (f.has('peek')) { O.hover = true; ov.classList.add('hover'); O.p.set(1); syncOpacity(); }   // as if hovered
+  if (f.has('nocard') && !$('#card').classList.contains('collapsed')) $('#cardToggle').click();
+  if (S.menu) setMenu(false, { instant: true });
+  if (f.has('menu') || f.has('settings')) setMenu(true, { instant: true });
+  if (f.has('settings')) setPage('set', { instant: true });
+  placeOverlay(); applySettings(); render(0);
+  requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('instant')));
+}
+addEventListener('hashchange', applyHash);
+
+/* ───────────── Boot ───────────── */
+root.classList.add('temps', 'bars');
+if (reduce) root.classList.add('reduce');
+matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', e => { reduce = e.matches; root.classList.toggle('reduce', reduce); syncCard(); });
+function initOverlayPos() { O.sizeKey = ''; measure(); O.fx.set(W - 24 - O.F.w); O.fy.set(24); placeOverlay(); }
+initOverlayPos();
+applySettings(); render(0); renderMenu(0);
+setPage('read', { instant: true });
+applyHash();
+loop();
+document.fonts && document.fonts.ready.then(() => {
+  O.sizeKey = ''; const right = O.fx.v + O.F.w; measure(); if (O.h === 'r') O.fx.set(right - O.F.w); placeOverlay();
+  segs.forEach(s => s.first = true); updateSegs();
+  menu.style.height = (S.page === 'read' ? pgRead : pgSet).offsetHeight + 'px';
+  if (S.menu) positionMenu();
+});
+window.__sm = { S, O, menu, pgRead, pgSet };   // for headless measurement
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+# Build output
+Windows/SpeedMeter/bin/
+Windows/SpeedMeter/obj/
+Windows/publish/
+Windows/SpeedMeter.exe
+Linux/dist/
+
+# Local backups
+backup-*/

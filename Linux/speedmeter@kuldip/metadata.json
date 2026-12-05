@@ -1,0 +1,8 @@
+{
+  "uuid": "speedmeter@kuldip",
+  "name": "SpeedMeter",
+  "description": "Live upload and download speed in the top bar. Click it to see today's data usage and options.",
+  "shell-version": ["46", "47", "48", "49", "50"],
+  "session-modes": ["user", "unlock-dialog"],
+  "version-name": "2.0.0"
+}

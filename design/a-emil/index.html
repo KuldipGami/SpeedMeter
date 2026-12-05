@@ -1,0 +1,1339 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vernier · SpeedMeter</title>
+<style>
+/* ───────────────────────────── Tokens ───────────────────────────── */
+:root {
+  /* Motion — every value here ports 1:1 to Clutter (see concept card) */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);      /* ≈ EASE_OUT_QUINT  */
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);  /* ≈ EASE_IN_OUT_QUART */
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --t-press: 100ms;
+  --t-hover: 150ms;
+  --t-menu-in: 200ms;
+  --t-menu-out: 140ms;
+  --t-switch: 180ms;
+  --t-seg: 220ms;
+  --t-sub: 200ms;
+  --t-bar: 240ms;
+
+  --font-ui: "Inter", system-ui, sans-serif;
+  --font-num: "JetBrains Mono", ui-monospace, monospace;
+
+  /* Dark (ZorinBlue-Dark) */
+  --bar-bg: rgba(24, 26, 31, 0.94);
+  --bar-edge: rgba(255, 255, 255, 0.06);
+  --fg: #eceef2;
+  --fg-2: rgba(236, 238, 242, 0.62);
+  --fg-3: rgba(236, 238, 242, 0.42);
+  --hair: rgba(255, 255, 255, 0.08);
+  --hover: rgba(255, 255, 255, 0.07);
+  --press: rgba(255, 255, 255, 0.11);
+  --surface: #1c1e23;
+  --surface-2: #24272d;
+  --surface-edge: rgba(255, 255, 255, 0.08);
+  --surface-hi: rgba(255, 255, 255, 0.05);
+  --shadow: 0 1px 0 rgba(255,255,255,0.04) inset, 0 18px 40px -8px rgba(0, 0, 0, 0.55), 0 4px 12px rgba(0, 0, 0, 0.28);
+  --track: rgba(255, 255, 255, 0.09);
+  --fill: rgba(236, 238, 242, 0.78);
+  --accent: #4ba3ff;
+  --accent-soft: rgba(75, 163, 255, 0.16);
+  --warm: #ffb547;
+  --hot: #ff6b5a;
+  --sw-off: rgba(255, 255, 255, 0.16);
+  --thumb: #ffffff;
+  --ov-bg: rgba(22, 24, 28, 0.96);
+}
+:root[data-theme="light"] {
+  --bar-bg: rgba(246, 247, 249, 0.95);
+  --bar-edge: rgba(0, 0, 0, 0.08);
+  --fg: #16181c;
+  --fg-2: rgba(22, 24, 28, 0.62);
+  --fg-3: rgba(22, 24, 28, 0.4);
+  --hair: rgba(0, 0, 0, 0.08);
+  --hover: rgba(0, 0, 0, 0.05);
+  --press: rgba(0, 0, 0, 0.09);
+  --surface: #fcfcfd;
+  --surface-2: #f1f2f4;
+  --surface-edge: rgba(0, 0, 0, 0.09);
+  --surface-hi: rgba(255, 255, 255, 0.9);
+  --shadow: 0 18px 40px -10px rgba(20, 24, 40, 0.28), 0 4px 12px rgba(20, 24, 40, 0.1);
+  --track: rgba(0, 0, 0, 0.08);
+  --fill: rgba(22, 24, 28, 0.72);
+  --accent: #1a7fe6;
+  --accent-soft: rgba(26, 127, 230, 0.12);
+  --warm: #c77700;
+  --hot: #d93a2b;
+  --sw-off: rgba(0, 0, 0, 0.16);
+  --thumb: #ffffff;
+  --ov-bg: rgba(252, 252, 253, 0.95);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: #0b0c0e;
+  font-family: var(--font-ui);
+  color: var(--fg);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: "cv11", "ss01";
+}
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: default; }
+.num { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+.tnum { font-variant-numeric: tabular-nums; }
+
+/* Theme switch: colours ease for one beat, then the transitions go away again */
+:root.theming *, :root.theming *::before, :root.theming *::after {
+  transition: background-color 240ms ease, color 240ms ease, border-color 240ms ease, fill 240ms ease, stroke 240ms ease, box-shadow 240ms ease !important;
+}
+/* Keyboard-initiated changes never animate */
+:root.kbd .seg-ind, :root.kbd .sw, :root.kbd .sw::after, :root.kbd .pane, :root.kbd .panes { transition-duration: 0ms !important; }
+/* State jumps from URL hash / first paint */
+:root.instant *, :root.instant *::before, :root.instant *::after { transition: none !important; }
+
+/* ───────────────────────────── Stage & scene ───────────────────────────── */
+#stage { position: fixed; inset: 0; display: grid; place-items: center; }
+#scene {
+  position: absolute; left: 0; top: 0;
+  width: 1440px; height: 900px; overflow: hidden;
+  transform-origin: 0 0;
+  border-radius: 2px;
+}
+.wallpaper { position: absolute; inset: 0; }
+.wallpaper svg { width: 100%; height: 100%; display: block; }
+
+/* A quiet app window, so legibility over real content is visible */
+.win {
+  position: absolute; left: 420px; top: 96px; width: 640px; height: 470px;
+  border-radius: 12px; overflow: hidden;
+  background: #17191d; box-shadow: 0 30px 60px -20px rgba(0,0,0,0.5), 0 0 0 1px rgba(255,255,255,0.06);
+}
+:root[data-theme="light"] .win { background: #fbfbfc; box-shadow: 0 30px 60px -20px rgba(20,30,60,0.3), 0 0 0 1px rgba(0,0,0,0.08); }
+.win-bar { height: 38px; display: flex; align-items: center; padding: 0 14px; gap: 8px; border-bottom: 1px solid var(--hair); font-size: 12.5px; color: var(--fg-2); }
+.win-bar .dots { display: flex; gap: 7px; margin-left: auto; }
+.win-bar .dots i { width: 12px; height: 12px; border-radius: 50%; background: var(--track); }
+.win-body { padding: 18px 22px; font-family: var(--font-num); font-size: 12.5px; line-height: 21px; color: var(--fg-2); white-space: pre; }
+.win-body .k { color: #c792ea; } .win-body .s { color: #9ccc65; } .win-body .c { color: var(--fg-3); } .win-body .f { color: #6cb6ff; }
+:root[data-theme="light"] .win-body .k { color: #8b3fbf; } :root[data-theme="light"] .win-body .s { color: #3f7d1c; } :root[data-theme="light"] .win-body .f { color: #1a6fc9; }
+
+/* ───────────────────────────── Taskbar ───────────────────────────── */
+#taskbar {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 48px;
+  background: var(--bar-bg);
+  box-shadow: 0 -1px 0 var(--bar-edge);
+  display: flex; align-items: center; padding: 0 6px;
+  z-index: 30;
+}
+.tb-left, .tb-right { display: flex; align-items: center; height: 100%; gap: 2px; }
+.tb-right { margin-left: auto; }
+.tb-btn {
+  height: 40px; min-width: 40px; border-radius: 8px;
+  display: grid; place-items: center;
+  transition: background-color var(--t-hover) ease, transform var(--t-press) var(--ease-out);
+}
+.tb-btn:active { transform: scale(0.96); background: var(--press); }
+@media (hover: hover) and (pointer: fine) { .tb-btn:hover { background: var(--hover); } }
+.tb-btn svg { display: block; }
+.app.running::after { content: ""; position: absolute; bottom: 3px; width: 14px; height: 2px; border-radius: 1px; background: var(--accent); }
+.app { position: relative; width: 44px; }
+.slot { display: flex; align-items: center; height: 100%; }
+#slot-left { margin-left: 6px; }
+#slot-right { margin-right: 4px; }
+#slot-center { position: absolute; left: 50%; top: 0; transform: translateX(-50%); }
+.tray { display: flex; align-items: center; gap: 2px; padding: 0 4px; }
+.tray .tb-btn { min-width: 30px; width: 30px; }
+.tray .tb-btn svg { color: var(--fg); opacity: 0.86; }
+.clock { padding: 0 10px; text-align: right; line-height: 1.2; }
+.clock b { display: block; font-weight: 500; font-size: 13px; letter-spacing: 0.01em; }
+.clock span { display: block; font-size: 11px; color: var(--fg-2); }
+
+/* ───────────────────────────── The widget ───────────────────────────── */
+#widget {
+  height: 40px; padding: 0 10px; border-radius: 8px;
+  display: flex; align-items: center; gap: 10px;
+  transition: background-color var(--t-hover) ease, transform var(--t-press) var(--ease-out);
+  outline-offset: -2px;
+  text-align: left;
+}
+@media (hover: hover) and (pointer: fine) { #widget:hover { background: var(--hover); } }
+#widget:active { transform: scale(0.97); }
+#widget[aria-expanded="true"] { background: var(--press); }
+.net { display: flex; flex-direction: column; justify-content: center; gap: 1px; font-family: var(--font-num); font-variant-numeric: tabular-nums; font-size: 11.5px; line-height: 15px; }
+.net .line { display: flex; white-space: nowrap; }
+.net .ar { width: 1.6ch; color: var(--fg-3); transition: color var(--t-hover) ease; }
+.net .dn.active .ar { color: var(--accent); }
+.net .up.active .ar { color: var(--fg); }
+.net .v { width: var(--vw, 5ch); text-align: right; color: var(--fg); }
+.net .u { width: 4.6ch; padding-left: 0.6ch; color: var(--fg-2); }
+.w-div { width: 1px; height: 24px; background: var(--hair); flex: none; }
+.stats { display: flex; align-items: center; gap: 12px; }
+.stats[hidden], .w-div[hidden] { display: none; }
+.cell { display: flex; flex-direction: column; justify-content: center; gap: 1px; height: 34px; }
+.cell .lab { font-size: 9.5px; font-weight: 600; letter-spacing: 0.06em; color: var(--fg-3); line-height: 11px; }
+.cell .row { display: flex; font-family: var(--font-num); font-variant-numeric: tabular-nums; font-size: 11.5px; line-height: 15px; white-space: nowrap; }
+.cell .v { width: 4ch; text-align: left; }
+.cell .t { width: 3.4ch; text-align: right; color: var(--fg-2); transition: color var(--t-hover) ease; }
+.cell .t[data-heat="warm"] { color: var(--warm); }
+.cell .t[data-heat="hot"] { color: var(--hot); }
+.cell .v.muted { color: var(--fg-3); }
+:root:not(.temps) .cell .t { display: none; }
+.cell .bar { margin-top: 2px; }
+:root:not(.bars) .cell .bar { visibility: hidden; }
+
+/* Bars: functional data. A short tween prevents a jarring jump; never longer than the refresh interval. */
+.bar { display: block; height: 2px; border-radius: 1px; background: var(--track); overflow: hidden; }
+.bar b { display: block; height: 100%; width: 100%; border-radius: inherit; background: var(--fill); transform-origin: 0 50%; transform: scaleX(0); transition: transform var(--t-bar) var(--ease-out), background-color var(--t-hover) ease; }
+.bar b[data-heat="warm"] { background: var(--warm); }
+.bar b[data-heat="hot"] { background: var(--hot); }
+
+/* ───────────────────────────── Menu (opens upward, scales out of the widget) ───────────────────────────── */
+#menu {
+  position: absolute; bottom: 56px; left: 0; width: 376px;
+  z-index: 40;
+  background: var(--surface);
+  border-radius: 14px;
+  box-shadow: var(--shadow), 0 0 0 1px var(--surface-edge);
+  opacity: 0; visibility: hidden;
+  transform: translateY(4px) scale(0.96);
+  transition: opacity var(--t-menu-out) var(--ease-out), transform var(--t-menu-out) var(--ease-out), visibility 0s linear var(--t-menu-out);
+  will-change: transform, opacity;
+}
+#menu.open {
+  opacity: 1; visibility: visible; transform: none;
+  transition: opacity var(--t-menu-in) var(--ease-out), transform var(--t-menu-in) var(--ease-out), visibility 0s;
+}
+#menu.snap { transition: none !important; }
+.mh { display: flex; align-items: center; justify-content: space-between; padding: 10px 10px 0 10px; }
+.mh .rate { font-size: 11.5px; color: var(--fg-3); padding-right: 6px; }
+
+/* Segmented control with a single travelling indicator */
+.seg { position: relative; display: flex; flex-wrap: wrap; background: var(--surface-2); border-radius: 9px; padding: 2px; }
+.seg button {
+  position: relative; z-index: 1; height: 26px; padding: 0 10px; border-radius: 7px;
+  font-size: 12.5px; font-weight: 500; color: var(--fg-2); white-space: nowrap;
+  transition: color var(--t-hover) ease, transform var(--t-press) var(--ease-out);
+}
+.seg button[aria-checked="true"], .seg button[aria-selected="true"] { color: var(--fg); }
+.seg button:active { transform: scale(0.97); }
+.seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.seg-ind {
+  position: absolute; left: 0; top: 0; z-index: 0; border-radius: 7px;
+  background: var(--surface); box-shadow: 0 1px 2px rgba(0,0,0,0.18), 0 0 0 0.5px var(--surface-edge);
+  transition: transform var(--t-seg) var(--ease-in-out), width var(--t-seg) var(--ease-in-out), height var(--t-seg) var(--ease-in-out);
+}
+:root:not([data-theme="light"]) .seg-ind { background: #3a3e46; }
+.seg.fill button { flex: 1 1 0; padding: 0 4px; }
+.seg.grid3 button { flex: 0 0 33.333%; }
+.seg.tabs button { padding: 0 14px; }
+
+/* Panes: crossfade inside a container whose height follows the content */
+.panes { position: relative; overflow: hidden; border-radius: 0 0 14px 14px; transition: height 220ms var(--ease-out); }
+.pane { padding: 12px 16px 16px; transition: opacity 160ms var(--ease-out), transform 220ms var(--ease-out); }
+.pane.leaving { position: absolute; left: 0; right: 0; top: 0; pointer-events: none; }
+.pane[hidden] { display: none; }
+
+.sec { padding-top: 16px; }
+.sec:first-child { padding-top: 4px; }
+.sec-h { font-size: 11.5px; font-weight: 500; color: var(--fg-3); margin-bottom: 8px; display: flex; justify-content: space-between; }
+
+/* Today */
+.today { display: flex; gap: 12px; }
+.today > div { flex: 1; }
+.big { font-size: 24px; font-weight: 600; letter-spacing: -0.025em; line-height: 30px; font-variant-numeric: tabular-nums; }
+.big small { font-size: 13px; font-weight: 500; letter-spacing: 0; color: var(--fg-2); margin-left: 3px; }
+.cap { font-size: 12px; color: var(--fg-2); display: flex; align-items: center; gap: 6px; }
+.cap i { width: 6px; height: 6px; border-radius: 50%; }
+.spark { margin-top: 14px; position: relative; padding-bottom: 4px; }
+.spark svg { display: block; width: 100%; height: 44px; overflow: visible; }
+.spark .axis { display: flex; justify-content: space-between; font-size: 11px; color: var(--fg-3); margin-top: 4px; }
+.spark .axis .num { font-size: 11px; color: var(--fg-2); }
+
+/* Readout rows */
+.ro { padding: 7px 0 8px; }
+.ro + .ro { border-top: 1px solid var(--hair); }
+.ro-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 13px; }
+.ro-top .name { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ro-top .val { font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--fg); }
+.ro-top .val .dim { color: var(--fg-2); }
+.ro-sub { font-size: 12px; color: var(--fg-2); margin-top: 1px; font-variant-numeric: tabular-nums; }
+.ro .bar { height: 3px; border-radius: 2px; margin-top: 7px; }
+.val .heat-warm { color: var(--warm); } .val .heat-hot { color: var(--hot); }
+.pill { display: inline-block; font-size: 11px; font-weight: 500; padding: 1px 7px; border-radius: 99px; background: var(--surface-2); color: var(--fg-2); }
+
+/* Settings rows */
+.set { display: flex; align-items: center; justify-content: space-between; min-height: 34px; font-size: 13px; gap: 12px; }
+.set label { flex: 1; }
+.set .hint { display: block; font-size: 11.5px; color: var(--fg-3); }
+.sub { overflow: hidden; margin-left: 2px; padding-left: 12px; border-left: 1px solid var(--hair); transition: height var(--t-sub) var(--ease-out), opacity var(--t-sub) var(--ease-out); }
+.sub.closed { height: 0; opacity: 0; }
+.set-block { padding-top: 10px; }
+.set-block .seg { margin-top: 6px; }
+
+/* Switch */
+.sw {
+  position: relative; width: 32px; height: 20px; border-radius: 10px; flex: none;
+  background: var(--sw-off);
+  transition: background-color var(--t-switch) ease, transform var(--t-press) var(--ease-out);
+}
+.sw::after {
+  content: ""; position: absolute; left: 2px; top: 2px; width: 16px; height: 16px; border-radius: 8px;
+  background: var(--thumb); box-shadow: 0 1px 2px rgba(0,0,0,0.25);
+  transition: transform var(--t-switch) var(--ease-out), width 120ms var(--ease-out);
+}
+.sw[aria-checked="true"] { background: var(--accent); }
+.sw[aria-checked="true"]::after { transform: translateX(12px); }
+.sw:active::after { width: 20px; }
+.sw[aria-checked="true"]:active::after { transform: translateX(8px); }
+.sw:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Slider */
+.range { display: flex; align-items: center; gap: 10px; flex: 1; max-width: 170px; }
+.range output { width: 4ch; text-align: right; font-size: 12.5px; color: var(--fg-2); font-variant-numeric: tabular-nums; }
+input[type="range"] { -webkit-appearance: none; appearance: none; flex: 1; height: 20px; background: transparent; margin: 0; }
+input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--accent) 0 var(--p, 50%), var(--track) var(--p, 50%) 100%); }
+input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 50%; background: var(--thumb); box-shadow: 0 1px 3px rgba(0,0,0,0.3), 0 0 0 0.5px rgba(0,0,0,0.12); transition: transform var(--t-press) var(--ease-out); }
+input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.12); }
+input[type="range"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.custom-rate { display: flex; align-items: center; gap: 8px; padding-top: 8px; font-size: 12.5px; color: var(--fg-2); }
+.custom-rate input { width: 64px; height: 26px; border-radius: 7px; border: 1px solid var(--surface-edge); background: var(--surface-2); color: var(--fg); font: inherit; font-variant-numeric: tabular-nums; padding: 0 8px; }
+.custom-rate input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+
+/* ───────────────────────────── Floating overlay ───────────────────────────── */
+.ov-shell {
+  position: absolute; left: 0; top: 0; width: 1440px; height: 852px; pointer-events: none; z-index: 20;
+  opacity: 0; visibility: hidden; transform: scale(0.96);
+  transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out), visibility 0s linear 150ms;
+}
+.ov-shell.on { opacity: 1; visibility: visible; transform: none; transition: opacity 220ms var(--ease-out), transform 220ms var(--ease-out), visibility 0s; }
+.ov {
+  position: absolute; left: 0; top: 0; pointer-events: auto;
+  background: var(--ov-bg);
+  border-radius: 0.8em;
+  box-shadow: 0 0 0 1px var(--surface-edge), 0 12px 30px -8px rgba(0,0,0,0.45), 0 2px 6px rgba(0,0,0,0.2);
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  transition: opacity var(--t-hover) ease;
+  will-change: transform;
+}
+:root[data-theme="light"] .ov { box-shadow: 0 0 0 1px var(--surface-edge), 0 12px 30px -10px rgba(20,30,60,0.3), 0 2px 6px rgba(20,30,60,0.08); }
+.ov.dragging { cursor: grabbing; }
+.ov-full { position: absolute; width: 16.5em; display: flex; flex-direction: column; }
+.ov[data-v="b"] .ov-full { flex-direction: column-reverse; }
+.ov[data-h="r"] .ov-full, .ov[data-h="r"] .ov-mini { right: 0; }
+.ov[data-h="l"] .ov-full, .ov[data-h="l"] .ov-mini { left: 0; }
+.ov[data-v="t"] .ov-full, .ov[data-v="t"] .ov-mini { top: 0; }
+.ov[data-v="b"] .ov-full, .ov[data-v="b"] .ov-mini { bottom: 0; }
+.ov-head { height: 2.2em; display: flex; align-items: center; justify-content: space-between; padding: 0 0.9em; font-size: 1em; }
+.ov[data-h="r"] .ov-head { padding-right: 2.4em; }
+.ov[data-h="l"] .ov-head { padding-left: 2.3em; }
+.ov[data-h="r"][data-v="b"] .ov-head { padding-right: 3.6em; }
+.ov-title { font-size: 0.85em; font-weight: 600; letter-spacing: 0.02em; color: var(--fg-2); }
+.ov-op { font-size: 0.85em; color: var(--fg-3); cursor: ew-resize; padding: 0.2em 0.4em; border-radius: 0.4em; font-variant-numeric: tabular-nums; transition: background-color var(--t-hover) ease, color var(--t-hover) ease; }
+@media (hover: hover) and (pointer: fine) { .ov-op:hover { background: var(--hover); color: var(--fg-2); } }
+.ov-op.scrub { background: var(--hover); color: var(--fg-2); }
+.ov-rows { padding: 0 0.9em 0.75em; }
+.ov[data-v="b"] .ov-rows { padding: 0.75em 0.9em 0; }
+.ov-row { display: flex; align-items: baseline; flex-wrap: wrap; padding: 0.3em 0 0.35em; }
+.ov-row .k { width: 3.4em; font-size: 0.8em; font-weight: 600; letter-spacing: 0.06em; color: var(--fg-3); }
+.ov-row .v { flex: 1; text-align: right; font-family: var(--font-num); font-variant-numeric: tabular-nums; font-size: 1.08em; color: var(--fg); }
+.ov-row .v.muted { color: var(--fg-3); font-family: var(--font-ui); font-size: 0.92em; }
+.ov-row.sleep .t { display: none; }
+.ov-row .t { width: 5em; text-align: right; font-family: var(--font-num); font-variant-numeric: tabular-nums; font-size: 0.95em; color: var(--fg-2); }
+.ov-row .t[data-heat="warm"] { color: var(--warm); } .ov-row .t[data-heat="hot"] { color: var(--hot); }
+:root:not(.temps) .ov-row .t.temp { visibility: hidden; }
+.ov-row .bar { flex: 0 0 100%; height: 0.2em; margin-top: 0.35em; border-radius: 0.1em; }
+:root:not(.bars) .ov-row .bar { display: none; }
+.ov-mini { position: absolute; height: 2.2em; display: flex; align-items: center; gap: 0.55em; padding: 0 2.4em 0 0.8em; white-space: nowrap; }
+.ov[data-h="l"] .ov-mini { flex-direction: row-reverse; padding: 0 0.8em 0 2.4em; }
+.ov[data-h="r"][data-v="b"] .ov-mini { padding-right: 3.6em; }
+.ov-mini .mb { display: flex; align-items: flex-end; gap: 0.2em; height: 1.05em; }
+.ov-mini .mb i { width: 0.28em; height: 100%; border-radius: 0.12em; background: var(--track); position: relative; overflow: hidden; }
+.ov-mini .mb i b { position: absolute; left: 0; right: 0; bottom: 0; height: 100%; background: var(--fill); transform-origin: 50% 100%; transform: scaleY(0); transition: transform var(--t-bar) var(--ease-out); }
+.ov-mini .mb i b[data-heat="hot"] { background: var(--hot); } .ov-mini .mb i b[data-heat="warm"] { background: var(--warm); }
+.ov-mini .v { font-family: var(--font-num); font-variant-numeric: tabular-nums; font-size: 1em; width: 4ch; text-align: right; }
+.ov-btn {
+  position: absolute; width: 1.7em; height: 1.7em; border-radius: 0.45em; display: grid; place-items: center; z-index: 2;
+  color: var(--fg-2); cursor: default;
+  transition: background-color var(--t-hover) ease, color var(--t-hover) ease, transform var(--t-press) var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) { .ov-btn:hover { background: var(--hover); color: var(--fg); } }
+.ov-btn:active { transform: scale(0.92); background: var(--press); }
+.ov-btn svg { width: 0.95em; height: 0.95em; display: block; }
+.ov-btn .i-min, .ov.is-mini .ov-btn .i-max { display: block; }
+.ov-btn .i-max, .ov.is-mini .ov-btn .i-min { display: none; }
+.ov[data-v="t"] .ov-btn { top: 0.25em; } .ov[data-v="b"] .ov-btn { bottom: 0.25em; }
+.ov[data-h="r"] .ov-btn { right: 0.35em; } .ov[data-h="l"] .ov-btn { left: 0.35em; }
+.ov[data-h="r"][data-v="b"] .ov-btn { right: 1.55em; }
+.ov-grip { position: absolute; right: 0; bottom: 0; width: 1.4em; height: 1.4em; cursor: nwse-resize; z-index: 3; opacity: 0; transition: opacity var(--t-hover) ease; }
+.ov-grip svg { position: absolute; right: 0.3em; bottom: 0.3em; width: 0.65em; height: 0.65em; color: var(--fg-3); }
+.ov.hover .ov-grip, .ov.resizing .ov-grip { opacity: 1; }
+.ov.is-collapsed .ov-grip { display: none; }
+
+/* ───────────────────────────── Concept card ───────────────────────────── */
+#card {
+  position: fixed; left: 14px; top: 14px; width: 318px; z-index: 100;
+  background: rgba(16, 17, 20, 0.94); color: #eceef2;
+  border-radius: 14px; box-shadow: 0 0 0 1px rgba(255,255,255,0.08), 0 20px 40px -12px rgba(0,0,0,0.6);
+  font-size: 12px; line-height: 1.5;
+}
+.card-h { display: flex; align-items: center; gap: 10px; padding: 12px 12px 12px 16px; }
+.card-h h1 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -0.02em; }
+.card-h .by { color: rgba(236,238,242,0.5); font-size: 11.5px; }
+.card-h button { margin-left: auto; width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; color: rgba(236,238,242,0.6); transition: background-color 150ms ease, transform 100ms var(--ease-out); }
+@media (hover: hover) and (pointer: fine) { .card-h button:hover { background: rgba(255,255,255,0.07); } .ctrl button:hover { background: rgba(255,255,255,0.12); } }
+.card-h button:active { transform: scale(0.94); }
+.card-h button svg { transition: transform 200ms var(--ease-out); }
+#card.collapsed .card-h button svg { transform: rotate(180deg); }
+.card-b { overflow: hidden; transition: height 220ms var(--ease-out), opacity 180ms var(--ease-out); }
+.card-in { padding: 0 16px 14px; }
+#card p { margin: 0 0 10px; color: rgba(236,238,242,0.78); }
+#card h2 { margin: 12px 0 5px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: rgba(236,238,242,0.42); }
+.specs { width: 100%; border-collapse: collapse; font-size: 11px; }
+.specs td { padding: 2px 0; vertical-align: top; color: rgba(236,238,242,0.8); }
+.specs td:first-child { color: rgba(236,238,242,0.5); padding-right: 8px; white-space: nowrap; }
+.specs code { font-family: var(--font-num); font-size: 10.5px; color: #eceef2; }
+#card ul { margin: 0; padding-left: 16px; color: rgba(236,238,242,0.78); }
+.ctrl { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 12px; }
+.ctrl button { height: 26px; padding: 0 9px; border-radius: 7px; background: rgba(255,255,255,0.07); font-size: 11.5px; font-weight: 500; color: rgba(236,238,242,0.86); transition: background-color 150ms ease, transform 100ms var(--ease-out); }
+.ctrl button:active { transform: scale(0.96); }
+.ctrl button[aria-pressed="true"] { background: rgba(75,163,255,0.22); color: #fff; }
+
+/* ───────────────────────────── Reduced motion: fades stay, travel goes ───────────────────────────── */
+:root.reduce #menu, :root.reduce #menu.open { transform: none !important; }
+:root.reduce .ov-shell, :root.reduce .ov-shell.on { transform: none !important; }
+:root.reduce .pane { transform: none !important; }
+:root.reduce .seg-ind, :root.reduce .sw::after { transition-duration: 0ms !important; }
+:root.reduce .ov-full, :root.reduce .ov-mini { transition: opacity 160ms ease; }
+:root.reduce #widget:active, :root.reduce .tb-btn:active { transform: none; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="scene">
+    <!-- Wallpaper: gradients + a few soft contour lines -->
+    <div class="wallpaper" aria-hidden="true">
+      <svg viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice">
+        <defs>
+          <linearGradient id="wpA" x1="0" y1="0" x2="0.35" y2="1">
+            <stop offset="0" stop-color="#1d2a3f"/><stop offset="0.55" stop-color="#34405e"/><stop offset="1" stop-color="#6d6680"/>
+          </linearGradient>
+          <radialGradient id="wpB" cx="0.78" cy="0.85" r="0.6">
+            <stop offset="0" stop-color="#d7a58b" stop-opacity="0.55"/><stop offset="1" stop-color="#d7a58b" stop-opacity="0"/>
+          </radialGradient>
+          <radialGradient id="wpC" cx="0.15" cy="0.1" r="0.55">
+            <stop offset="0" stop-color="#3f6ea8" stop-opacity="0.45"/><stop offset="1" stop-color="#3f6ea8" stop-opacity="0"/>
+          </radialGradient>
+        </defs>
+        <rect width="1440" height="900" fill="url(#wpA)"/>
+        <rect width="1440" height="900" fill="url(#wpC)"/>
+        <rect width="1440" height="900" fill="url(#wpB)"/>
+        <g fill="none" stroke="#ffffff" stroke-opacity="0.05" stroke-width="1.2">
+          <path d="M-20 700 C 240 620, 420 760, 720 680 S 1180 560, 1460 640"/>
+          <path d="M-20 740 C 260 660, 440 800, 740 720 S 1200 600, 1460 690"/>
+          <path d="M-20 780 C 280 700, 460 840, 760 760 S 1220 640, 1460 740"/>
+          <path d="M-20 660 C 220 580, 400 720, 700 640 S 1160 520, 1460 590"/>
+        </g>
+      </svg>
+    </div>
+
+    <!-- A window, for legibility checks -->
+    <div class="win" aria-hidden="true">
+      <div class="win-bar"><span>extension.js — speedmeter@kuldip</span><span class="dots"><i></i><i></i><i></i></span></div>
+      <div class="win-body"><span class="c">// Read /proc/net/dev once per tick, diff against last sample</span>
+<span class="k">const</span> <span class="f">readNet</span> = () =&gt; {
+  <span class="k">const</span> text = <span class="f">readFile</span>(<span class="s">'/proc/net/dev'</span>);
+  <span class="k">let</span> rx = <span class="f">0</span>, tx = <span class="f">0</span>;
+  <span class="k">for</span> (<span class="k">const</span> line <span class="k">of</span> text.<span class="f">split</span>(<span class="s">'\n'</span>).<span class="f">slice</span>(2)) {
+    <span class="k">const</span> [name, rest] = line.<span class="f">split</span>(<span class="s">':'</span>);
+    <span class="k">if</span> (!rest || <span class="s">/^(lo|veth|docker)/</span>.<span class="f">test</span>(name.<span class="f">trim</span>()))
+      <span class="k">continue</span>;
+    <span class="k">const</span> f = rest.<span class="f">trim</span>().<span class="f">split</span>(<span class="s">/\s+/</span>);
+    rx += <span class="f">Number</span>(f[0]);
+    tx += <span class="f">Number</span>(f[8]);
+  }
+  <span class="k">return</span> { rx, tx };
+};
+
+<span class="c">// Ease the overlay with a spring, never a fixed timeline</span>
+<span class="k">this</span>._overlay.<span class="f">ease</span>({
+  <span class="f">opacity</span>: <span class="f">255</span>,
+  <span class="f">duration</span>: <span class="f">220</span>,
+  <span class="f">mode</span>: Clutter.AnimationMode.<span class="f">EASE_OUT_QUINT</span>,
+});</div>
+    </div>
+
+    <!-- Floating overlay -->
+    <div class="ov-shell" id="ovShell">
+      <div class="ov" id="ov" data-h="r" data-v="t" role="group" aria-label="System monitor overlay">
+        <div class="ov-full" id="ovFull">
+          <div class="ov-head">
+            <span class="ov-title">System</span>
+            <span class="ov-op" id="ovOp" title="Drag sideways or scroll to change opacity">◐ <span id="ovOpV">85</span>%</span>
+          </div>
+          <div class="ov-rows">
+            <div class="ov-row" data-k="cpu"><span class="k">CPU</span><span class="v">–</span><span class="t temp">–</span><i class="bar"><b></b></i></div>
+            <div class="ov-row" data-k="gpu"><span class="k">GPU</span><span class="v">–</span><span class="t temp">–</span><i class="bar"><b></b></i></div>
+            <div class="ov-row" data-k="ram"><span class="k">RAM</span><span class="v">–</span><span class="t">–</span><i class="bar"><b></b></i></div>
+            <div class="ov-row" data-k="disk" title="Disk activity · free space"><span class="k">DISK</span><span class="v">–</span><span class="t">–</span><i class="bar"><b></b></i></div>
+          </div>
+        </div>
+        <div class="ov-mini" id="ovMini" aria-hidden="true">
+          <span class="mb"><i><b data-k="cpu"></b></i><i><b data-k="gpu"></b></i><i><b data-k="ram"></b></i><i><b data-k="disk"></b></i></span>
+          <span class="v" id="ovMiniV">–</span>
+        </div>
+        <button class="ov-btn" id="ovBtn" title="Miniature (hover to peek)" aria-label="Toggle miniature">
+          <svg class="i-min" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2.5v4h4M6.5 13.5v-4h-4M9.5 6.5 14 2M6.5 9.5 2 14"/></svg>
+          <svg class="i-max" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2h4v4M6 14H2v-4M14 2 9.5 6.5M2 14l4.5-4.5"/></svg>
+        </button>
+        <div class="ov-grip" id="ovGrip" title="Drag to resize"><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M9 3 3 9M9 7 7 9"/></svg></div>
+      </div>
+    </div>
+
+    <!-- Menu -->
+    <div id="menu" role="dialog" aria-label="SpeedMeter" aria-hidden="true">
+      <div class="mh">
+        <div class="seg tabs" id="tabs" role="tablist"></div>
+        <span class="rate tnum" id="rateLbl">every 1 s</span>
+      </div>
+      <div class="panes" id="panes">
+        <section class="pane" data-pane="overview" id="paneOverview">
+          <div class="sec">
+            <div class="sec-h"><span>Today</span><span>resets at midnight</span></div>
+            <div class="today">
+              <div><div class="cap"><i style="background:var(--accent)"></i>Downloaded</div><div class="big" id="totDn">–</div></div>
+              <div><div class="cap"><i style="background:var(--fg-2)"></i>Uploaded</div><div class="big" id="totUp">–</div></div>
+            </div>
+            <div class="spark">
+              <svg viewBox="0 0 320 44" preserveAspectRatio="none" id="spark">
+                <line x1="0" y1="43.5" x2="320" y2="43.5" stroke="var(--hair)" stroke-width="1"/>
+                <path id="sparkDnA" fill="var(--accent-soft)" stroke="none"/>
+                <path id="sparkDn" fill="none" stroke="var(--accent)" stroke-width="1.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+                <path id="sparkUp" fill="none" stroke="var(--fg-2)" stroke-width="1.2" stroke-linejoin="round" vector-effect="non-scaling-stroke" stroke-dasharray="0"/>
+              </svg>
+              <div class="axis"><span>60 s</span><span><span class="num" id="nowDn">–</span>&nbsp;&nbsp;<span class="num" id="nowUp">–</span></span></div>
+            </div>
+          </div>
+          <div class="sec">
+            <div class="sec-h"><span>System</span></div>
+            <div class="ro">
+              <div class="ro-top"><span class="name">CPU</span><span class="val" id="mCpu">–</span></div>
+              <i class="bar"><b id="mCpuB"></b></i>
+            </div>
+            <div class="ro">
+              <div class="ro-top"><span class="name">Memory</span><span class="val" id="mRam">–</span></div>
+              <i class="bar"><b id="mRamB"></b></i>
+            </div>
+            <div class="ro">
+              <div class="ro-top"><span class="name">Disk</span><span class="val" id="mDisk">–</span></div>
+              <div class="ro-sub" id="mDiskFree">–</div>
+              <i class="bar"><b id="mDiskB"></b></i>
+            </div>
+          </div>
+          <div class="sec">
+            <div class="sec-h"><span>Graphics</span></div>
+            <div class="ro">
+              <div class="ro-top"><span class="name">NVIDIA GeForce RTX 4070 Laptop GPU</span><span class="val" id="mGpu">–</span></div>
+              <i class="bar"><b id="mGpuB"></b></i>
+            </div>
+            <div class="ro">
+              <div class="ro-top"><span class="name">Intel GPU</span><span class="val" id="mIgpu">–</span></div>
+              <i class="bar"><b id="mIgpuB"></b></i>
+            </div>
+          </div>
+        </section>
+
+        <section class="pane" data-pane="settings" id="paneSettings" hidden>
+          <div class="sec">
+            <div class="set"><label for="swStats">Show CPU, GPU, RAM &amp; disk<span class="hint">In the taskbar, next to the speeds</span></label><button class="sw" id="swStats" role="switch" aria-checked="true" data-key="stats"></button></div>
+            <div class="sub" id="subStats">
+              <div class="set"><label for="swTemps">Temperatures</label><button class="sw" id="swTemps" role="switch" aria-checked="true" data-key="temps"></button></div>
+              <div class="set"><label for="swBars">Usage bars</label><button class="sw" id="swBars" role="switch" aria-checked="true" data-key="bars"></button></div>
+              <div class="set"><label for="swOverlay">Floating overlay<span class="hint">Drag to move, corner to resize</span></label><button class="sw" id="swOverlay" role="switch" aria-checked="false" data-key="overlay"></button></div>
+              <div class="sub" id="subOverlay">
+                <div class="set"><label for="swMini">Miniature mode<span class="hint">Hover to peek at the full view</span></label><button class="sw" id="swMini" role="switch" aria-checked="false" data-key="mini"></button></div>
+                <div class="set"><label for="opRange">Opacity</label><span class="range"><input type="range" id="opRange" min="20" max="100" step="1" value="85"><output id="opOut">85%</output></span></div>
+              </div>
+            </div>
+          </div>
+          <div class="set-block"><div class="sec-h" style="margin:0"><span>Speed unit</span></div><div class="seg fill grid3" id="segUnit" role="radiogroup" aria-label="Speed unit"></div></div>
+          <div class="set-block"><div class="sec-h" style="margin:0"><span>Refresh rate</span></div><div class="seg fill" id="segRate" role="radiogroup" aria-label="Refresh rate"></div>
+            <div class="sub closed" id="subCustom" style="border:0;padding-left:0;margin-left:0"><div class="custom-rate"><label for="customRate">Every</label><input id="customRate" type="number" min="0.1" max="60" step="0.05" value="3"><span>seconds</span></div></div>
+          </div>
+          <div class="set-block"><div class="sec-h" style="margin:0"><span>Position in the bar</span></div><div class="seg fill" id="segPos" role="radiogroup" aria-label="Position"></div></div>
+        </section>
+      </div>
+    </div>
+
+    <!-- Taskbar -->
+    <div id="taskbar">
+      <div class="tb-left">
+        <button class="tb-btn" title="Zorin menu" aria-label="Start">
+          <svg width="22" height="22" viewBox="0 0 24 24"><path d="M4 6.5 7 4h13l-3 2.5zM4 13.2l3-2.5h13l-3 2.5zM4 20l3-2.5h13L17 20z" fill="var(--accent)"/></svg>
+        </button>
+        <button class="tb-btn app running" title="Files" aria-label="Files"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="#5a9cf0"/><path d="M3 10h18v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="#7cb4ff"/></svg></button>
+        <button class="tb-btn app running" title="Firefox" aria-label="Browser"><svg width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="#ff8a3d"/><circle cx="12" cy="12" r="5.5" fill="#6d4cd8"/><path d="M12 3a9 9 0 0 1 9 9h-5.5A3.5 3.5 0 0 0 12 8.5z" fill="#ffc94a"/></svg></button>
+        <button class="tb-btn app running" title="Code" aria-label="Code"><svg width="24" height="24" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4" fill="#2d7fd3"/><path d="m10 8.5-3.5 3.5 3.5 3.5M14 8.5l3.5 3.5-3.5 3.5" stroke="#fff" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <button class="tb-btn app" title="Terminal" aria-label="Terminal"><svg width="24" height="24" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3" fill="#2a2e35" stroke="rgba(255,255,255,0.2)"/><path d="m7 9 3 3-3 3M12.5 15H17" stroke="#9fe870" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <div class="slot" id="slot-left"></div>
+      </div>
+      <div class="slot" id="slot-center"></div>
+      <div class="tb-right">
+        <div class="slot" id="slot-right">
+          <button id="widget" aria-haspopup="dialog" aria-expanded="false" aria-label="SpeedMeter">
+            <div class="net" id="net">
+              <div class="line up" id="lnUp"><span class="ar">↑</span><span class="v" id="vUp">0</span><span class="u" id="uUp">B/s</span></div>
+              <div class="line dn" id="lnDn"><span class="ar">↓</span><span class="v" id="vDn">0</span><span class="u" id="uDn">B/s</span></div>
+            </div>
+            <span class="w-div" id="wDiv"></span>
+            <div class="stats" id="stats">
+              <div class="cell" data-k="cpu"><span class="lab">CPU</span><span class="row"><span class="v">–</span><span class="t">–</span></span><i class="bar"><b></b></i></div>
+              <div class="cell" data-k="gpu"><span class="lab">GPU</span><span class="row"><span class="v">–</span><span class="t">–</span></span><i class="bar"><b></b></i></div>
+              <div class="cell" data-k="ram"><span class="lab">RAM</span><span class="row"><span class="v">–</span></span><i class="bar"><b></b></i></div>
+              <div class="cell" data-k="disk"><span class="lab">DISK</span><span class="row"><span class="v">–</span></span><i class="bar"><b></b></i></div>
+            </div>
+          </button>
+        </div>
+        <div class="tray">
+          <button class="tb-btn" aria-label="Wi-Fi"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 13.5 1 5.2a10.5 10.5 0 0 1 14 0z"/></svg></button>
+          <button class="tb-btn" aria-label="Volume"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.5 6h2.5l3.5-3v10L5 10H2.5z" fill="currentColor"/><path d="M11 5.5a3.5 3.5 0 0 1 0 5M12.8 3.5a6.3 6.3 0 0 1 0 9"/></svg></button>
+          <button class="tb-btn" aria-label="Battery"><svg width="20" height="16" viewBox="0 0 20 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1.5" y="4" width="15" height="8" rx="2"/><rect x="3.2" y="5.7" width="9" height="4.6" rx="1" fill="currentColor" stroke="none"/><path d="M18.2 6.5v3" stroke-linecap="round"/></svg></button>
+        </div>
+        <div class="clock"><b class="tnum" id="clock">14:32</b><span id="date">Tue 24 Nov</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Concept card -->
+<aside id="card" aria-label="Concept card">
+  <div class="card-h">
+    <div><h1>Vernier</h1><div class="by">Concept A · Emil Kowalski design-eng skills</div></div>
+    <button id="cardToggle" aria-label="Collapse card" aria-expanded="true"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5 6 4.5l3 3"/></svg></button>
+  </div>
+  <div class="card-b" id="cardBody"><div class="card-in">
+    <p>An instrument that disappears. Exact type on quiet surfaces, numbers that never shift width, one accent colour. The menu grows out of the widget it came from; the overlay behaves like a physical object, thrown, caught and rubber-banded at the screen's edges. Nothing moves unless it explains a change, and nothing you do from the keyboard animates at all.</p>
+    <h2>Motion</h2>
+    <table class="specs">
+      <tr><td>Menu</td><td><code>200ms</code> in · <code>140ms</code> out, scale .96→1 from the widget, <code>ease-out (.23,1,.32,1)</code></td></tr>
+      <tr><td>Miniature</td><td>spring, response <code>.30s</code> damping <code>.86</code> to expand, <code>.26s/1.0</code> to shrink; button corner pinned</td></tr>
+      <tr><td>Drag</td><td>1:1, rubber-band <code>c=.55</code> at edges; throw projected (<code>d=.99</code>), spring <code>.42s/1.0</code> (<code>.8</code> on edge hit)</td></tr>
+      <tr><td>Resize</td><td>font-size scale .8–1.8, rubber-banded; settles <code>.30s/1.0</code></td></tr>
+      <tr><td>Panes</td><td>height <code>160–260ms</code> by distance, crossfade <code>160ms</code>, 8px in reading direction</td></tr>
+      <tr><td>Controls</td><td>switch <code>180ms</code>, segment <code>220ms ease-in-out (.77,0,.175,1)</code>, press <code>100ms</code> scale .97, bars <code>240ms</code> (≤ 0.8×refresh)</td></tr>
+      <tr><td>None</td><td>numbers, Esc, keyboard, theme beyond a <code>240ms</code> colour ease</td></tr>
+    </table>
+    <h2>Try</h2>
+    <ul>
+      <li>Open the menu, then switch Overview ⇄ Settings</li>
+      <li>Throw the overlay at a screen edge</li>
+      <li>Drag its bottom-right corner past the limits</li>
+      <li>Miniature: hover in and out quickly</li>
+      <li>Scroll or drag “◐ 85%” on the overlay</li>
+    </ul>
+    <div class="ctrl" id="ctrl">
+      <button data-c="menu" aria-pressed="false">Menu</button>
+      <button data-c="overlay" aria-pressed="false">Overlay</button>
+      <button data-c="mini" aria-pressed="false">Miniature</button>
+      <button data-c="stats" aria-pressed="true">Taskbar stats</button>
+      <button data-c="theme" aria-pressed="false">Light</button>
+      <button data-c="reduce" aria-pressed="false">Reduce motion</button>
+    </div>
+  </div></div>
+</aside>
+
+<script>
+(() => {
+'use strict';
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const root = document.documentElement;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+const W = 1440, H = 900, BAR = 48, MARGIN = 8;
+
+/* ───────────── State ───────────── */
+const S = {
+  theme: 'dark', stats: true, temps: true, bars: true,
+  overlay: false, mini: false, opacity: 85,
+  unit: 'auto-bytes', rate: 1, customRate: 3, rateMode: '1', position: 'right',
+  menu: false, pane: 'overview',
+};
+let reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ───────────── Scene scaling (letterbox) ───────────── */
+const scene = $('#scene');
+let scale = 1;
+function fit() {
+  scale = Math.min(innerWidth / W, innerHeight / H);
+  const x = (innerWidth - W * scale) / 2, y = (innerHeight - H * scale) / 2;
+  scene.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
+}
+addEventListener('resize', fit); fit();
+const toScene = (e) => { const r = scene.getBoundingClientRect(); return { x: (e.clientX - r.left) / scale, y: (e.clientY - r.top) / scale }; };
+
+/* Keyboard vs pointer: keyboard-initiated changes never animate */
+addEventListener('keydown', () => root.classList.add('kbd'), true);
+addEventListener('pointerdown', () => root.classList.remove('kbd'), true);
+
+/* ───────────── Fake live data ───────────── */
+const rnd = (a, b) => a + Math.random() * (b - a);
+const D = {
+  up: 1200, dn: 4200, totDn: 3.42 * 1024 ** 3, totUp: 412 * 1024 ** 2,
+  burst: 0, burstDn: 0, burstUp: 0,
+  cpu: 18, cpuT: 52, gpu: 0, gpuT: 40, gpuAsleep: true, sleepTicks: 6, igpu: 6,
+  ram: 44, disk: 2, diskBurst: 0, diskFree: 60.8,
+  hist: Array.from({ length: 60 }, () => ({ dn: 0, up: 0 })),
+};
+function step(dt) {
+  // Network: idle trickle with bursts
+  if (D.burst > 0) {
+    D.burst--;
+    D.dn = clamp(D.burstDn * rnd(0.75, 1.15), 0, 40 * 1024 ** 2);
+    D.up = clamp(D.burstUp * rnd(0.6, 1.3), 0, 12 * 1024 ** 2);
+  } else {
+    D.dn = rnd(0.2, 1) * rnd(800, 60000);
+    D.up = rnd(0.2, 1) * rnd(300, 14000);
+    if (Math.random() < 0.16 * dt) {
+      D.burst = Math.round(rnd(3, 12) / Math.max(dt, 0.25));
+      D.burstDn = rnd(1.5, 38) * 1024 ** 2;
+      D.burstUp = Math.random() < 0.3 ? rnd(0.5, 8) * 1024 ** 2 : rnd(20, 400) * 1024;
+    }
+  }
+  D.totDn += D.dn * dt; D.totUp += D.up * dt;
+  D.hist.push({ dn: D.dn, up: D.up }); if (D.hist.length > 60) D.hist.shift();
+  // CPU with occasional spikes; temperature follows with lag
+  const spike = Math.random() < 0.05 * dt ? rnd(30, 70) : 0;
+  D.cpu = clamp(D.cpu + rnd(-9, 9) + spike - (D.cpu - 22) * 0.08, 5, 100);
+  const tTarget = 45 + D.cpu * 0.52;
+  D.cpuT = clamp(D.cpuT + (tTarget - D.cpuT) * Math.min(1, 0.35 * dt * 2) + rnd(-0.6, 0.6), 45, 97);
+  // NVIDIA: sleeps, wakes, works
+  if (D.gpuAsleep) {
+    D.sleepTicks -= dt;
+    D.gpuT = Math.max(38, D.gpuT - 0.8 * dt);
+    if (D.sleepTicks <= 0 && Math.random() < 0.2 * dt) { D.gpuAsleep = false; D.gpu = rnd(8, 30); }
+  } else {
+    D.gpu = clamp(D.gpu + rnd(-10, 11), 0, 100);
+    D.gpuT = clamp(D.gpuT + ((38 + D.gpu * 0.42) - D.gpuT) * 0.3 + rnd(-0.5, 0.5), 38, 80);
+    if (D.gpu < 6 && Math.random() < 0.25) { D.gpuAsleep = true; D.gpu = 0; D.sleepTicks = rnd(4, 14); }
+  }
+  D.igpu = clamp(D.igpu + rnd(-4, 4) + (D.cpu > 60 ? 2 : -1), 0, 45);
+  D.ram = clamp(D.ram + rnd(-0.8, 0.8), 40, 60);
+  if (D.diskBurst > 0) { D.diskBurst--; D.disk = clamp(rnd(35, 100), 0, 100); D.diskFree = Math.max(55, D.diskFree - 0.01); }
+  else { D.disk = clamp(D.disk * 0.5 + rnd(0, 4), 0, 100); if (Math.random() < 0.08 * dt) D.diskBurst = Math.round(rnd(2, 6)); }
+}
+
+/* ───────────── Formatting ───────────── */
+const UNITS = [
+  ['auto-bytes', 'Auto bytes'], ['auto-bits', 'Auto bits'], ['kbps', 'Kbps'],
+  ['mbps', 'Mbps'], ['kBs', 'KB/s'], ['MBs', 'MB/s'],
+];
+const sig = (v) => v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2);
+function fmtSpeed(B, unit) {
+  switch (unit) {
+    case 'auto-bytes':
+      if (B < 1000) return [Math.round(B).toString(), 'B/s'];
+      if (B < 1000 * 1024) return [sig(B / 1024), 'KB/s'];
+      if (B < 1000 * 1024 ** 2) return [sig(B / 1024 ** 2), 'MB/s'];
+      return [sig(B / 1024 ** 3), 'GB/s'];
+    case 'auto-bits': {
+      const b = B * 8;
+      if (b < 1000) return [Math.round(b).toString(), 'bps'];
+      if (b < 1e6) return [sig(b / 1e3), 'Kbps'];
+      if (b < 1e9) return [sig(b / 1e6), 'Mbps'];
+      return [sig(b / 1e9), 'Gbps'];
+    }
+    case 'kbps': { const v = B * 8 / 1e3; return [v >= 100 ? v.toFixed(0) : v.toFixed(1), 'Kbps']; }
+    case 'mbps': { const v = B * 8 / 1e6; return [v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2), 'Mbps']; }
+    case 'kBs': { const v = B / 1024; return [v >= 100 ? v.toFixed(0) : v.toFixed(1), 'KB/s']; }
+    case 'MBs': { const v = B / 1024 ** 2; return [v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2), 'MB/s']; }
+  }
+}
+function fmtBytes(B) {
+  if (B >= 1024 ** 3) return [(B / 1024 ** 3).toFixed(2), 'GB'];
+  if (B >= 1024 ** 2) return [(B / 1024 ** 2).toFixed(B >= 100 * 1024 ** 2 ? 0 : 1), 'MB'];
+  return [(B / 1024).toFixed(0), 'KB'];
+}
+const heat = (t) => t >= 90 ? 'hot' : t >= 80 ? 'warm' : '';
+const pct = (v) => Math.round(v).toString();
+
+/* ───────────── Rendering live values (no animation on numbers: they are read, not watched) ───────────── */
+const el = {
+  vUp: $('#vUp'), vDn: $('#vDn'), uUp: $('#uUp'), uDn: $('#uDn'), lnUp: $('#lnUp'), lnDn: $('#lnDn'), net: $('#net'),
+  cells: Object.fromEntries($$('.cell').map(c => [c.dataset.k, { v: $('.v', c), t: $('.t', c), b: $('.bar b', c) }])),
+  ovRows: Object.fromEntries($$('.ov-row').map(c => [c.dataset.k, { v: $('.v', c), t: $('.t', c), b: $('.bar b', c) }])),
+  mini: Object.fromEntries($$('.ov-mini .mb b').map(b => [b.dataset.k, b])), miniV: $('#ovMiniV'),
+};
+function setBar(b, v, h) {
+  b.style.transform = `scaleX(${clamp(v / 100, 0, 1)})`;
+  if (h !== undefined) { if (h) b.dataset.heat = h; else delete b.dataset.heat; }
+}
+function setHeat(node, h) { if (h) node.dataset.heat = h; else delete node.dataset.heat; }
+
+function render() {
+  const [uv, uu] = fmtSpeed(D.up, S.unit), [dv, du] = fmtSpeed(D.dn, S.unit);
+  el.vUp.textContent = uv; el.uUp.textContent = uu; el.vDn.textContent = dv; el.uDn.textContent = du;
+  el.lnUp.classList.toggle('active', D.up > 100 * 1024);
+  el.lnDn.classList.toggle('active', D.dn > 100 * 1024);
+
+  const c = el.cells, cpuH = heat(D.cpuT);
+  c.cpu.v.textContent = pct(D.cpu) + '%'; c.cpu.t.textContent = Math.round(D.cpuT) + '°'; setHeat(c.cpu.t, cpuH); setBar(c.cpu.b, D.cpu, D.cpu >= 90 ? 'warm' : '');
+  if (D.gpuAsleep) { c.gpu.v.textContent = 'off'; c.gpu.v.classList.add('muted'); c.gpu.t.textContent = ''; setBar(c.gpu.b, 0); }
+  else { c.gpu.v.textContent = pct(D.gpu) + '%'; c.gpu.v.classList.remove('muted'); c.gpu.t.textContent = Math.round(D.gpuT) + '°'; setBar(c.gpu.b, D.gpu); }
+  setHeat(c.gpu.t, D.gpuAsleep ? '' : heat(D.gpuT));
+  c.ram.v.textContent = pct(D.ram) + '%'; setBar(c.ram.b, D.ram);
+  c.disk.v.textContent = pct(D.disk) + '%'; setBar(c.disk.b, D.disk);
+
+  // Overlay
+  const o = el.ovRows, ramUsed = 31.0 * D.ram / 100;
+  o.cpu.v.textContent = pct(D.cpu) + '%'; o.cpu.t.textContent = Math.round(D.cpuT) + '°C'; setHeat(o.cpu.t, cpuH); setBar(o.cpu.b, D.cpu, D.cpu >= 90 ? 'warm' : '');
+  o.gpu.v.parentNode.classList.toggle('sleep', D.gpuAsleep);
+  if (D.gpuAsleep) { o.gpu.v.textContent = 'asleep'; o.gpu.v.classList.add('muted'); o.gpu.t.textContent = ''; setBar(o.gpu.b, 0); }
+  else { o.gpu.v.textContent = pct(D.gpu) + '%'; o.gpu.v.classList.remove('muted'); o.gpu.t.textContent = Math.round(D.gpuT) + '°C'; setBar(o.gpu.b, D.gpu); }
+  setHeat(o.gpu.t, D.gpuAsleep ? '' : heat(D.gpuT));
+  o.ram.v.textContent = pct(D.ram) + '%'; o.ram.t.textContent = ramUsed.toFixed(1) + ' GB'; setBar(o.ram.b, D.ram);
+  o.disk.v.textContent = pct(D.disk) + '%'; o.disk.t.textContent = Math.round(D.diskFree) + ' GB'; setBar(o.disk.b, D.disk);
+  const sc = (b, v, h) => { b.style.transform = `scaleY(${clamp(v / 100, 0.04, 1)})`; setHeat(b, h); };
+  sc(el.mini.cpu, D.cpu, D.cpu >= 90 ? 'warm' : ''); sc(el.mini.gpu, D.gpuAsleep ? 0 : D.gpu); sc(el.mini.ram, D.ram); sc(el.mini.disk, D.disk);
+  el.miniV.textContent = pct(D.cpu) + '%';
+
+  if (S.menu) renderMenu();
+}
+
+const m = {
+  totDn: $('#totDn'), totUp: $('#totUp'), nowDn: $('#nowDn'), nowUp: $('#nowUp'),
+  cpu: $('#mCpu'), cpuB: $('#mCpuB'), ram: $('#mRam'), ramB: $('#mRamB'), disk: $('#mDisk'), diskB: $('#mDiskB'), diskFree: $('#mDiskFree'),
+  gpu: $('#mGpu'), gpuB: $('#mGpuB'), igpu: $('#mIgpu'), igpuB: $('#mIgpuB'),
+  sDn: $('#sparkDn'), sDnA: $('#sparkDnA'), sUp: $('#sparkUp'),
+};
+function renderMenu() {
+  const [a, au] = fmtBytes(D.totDn), [b, bu] = fmtBytes(D.totUp);
+  m.totDn.innerHTML = `${a}<small>${au}</small>`; m.totUp.innerHTML = `${b}<small>${bu}</small>`;
+  const [dv, du] = fmtSpeed(D.dn, S.unit), [uv, uu] = fmtSpeed(D.up, S.unit);
+  m.nowDn.textContent = `↓ ${dv} ${du}`; m.nowUp.textContent = `↑ ${uv} ${uu}`;
+  const ch = heat(D.cpuT);
+  m.cpu.innerHTML = `${pct(D.cpu)}%<span class="dim"> · </span><span class="${ch ? 'heat-' + ch : 'dim'}">${Math.round(D.cpuT)} °C</span>`;
+  setBar(m.cpuB, D.cpu, D.cpu >= 90 ? 'warm' : '');
+  m.ram.innerHTML = `${(31.0 * D.ram / 100).toFixed(1)} GB<span class="dim"> of 31.0 GB</span>`; setBar(m.ramB, D.ram);
+  m.disk.innerHTML = `${pct(D.disk)}%<span class="dim"> active</span>`; setBar(m.diskB, D.disk);
+  m.diskFree.textContent = `${D.diskFree.toFixed(1)} GB free of 456.9 GB`;
+  if (D.gpuAsleep) { m.gpu.innerHTML = `<span class="pill">Asleep</span>`; setBar(m.gpuB, 0); }
+  else { const gh = heat(D.gpuT); m.gpu.innerHTML = `${pct(D.gpu)}%<span class="dim"> · </span><span class="${gh ? 'heat-' + gh : 'dim'}">${Math.round(D.gpuT)} °C</span>`; setBar(m.gpuB, D.gpu); }
+  m.igpu.innerHTML = `${pct(D.igpu)}%<span class="dim"> active time</span>`; setBar(m.igpuB, D.igpu);
+  // Sparkline (cairo path in the real thing)
+  const max = Math.max(1024 ** 2, ...D.hist.map(h => Math.max(h.dn, h.up))) * 1.1;
+  const pts = (k) => D.hist.map((h, i) => `${(i / 59 * 320).toFixed(1)},${(43 - h[k] / max * 40).toFixed(1)}`);
+  const dn = pts('dn');
+  m.sDn.setAttribute('d', 'M' + dn.join('L'));
+  m.sDnA.setAttribute('d', 'M0,44L' + dn.join('L') + 'L320,44Z');
+  m.sUp.setAttribute('d', 'M' + pts('up').join('L'));
+}
+
+/* Ticker: re-arms itself so a new refresh rate applies immediately */
+let tickTimer;
+function setBarDuration() { root.style.setProperty('--t-bar', Math.round(Math.min(240, S.rate * 1000 * 0.8)) + 'ms'); }
+function tick() { step(S.rate); render(); tickTimer = setTimeout(tick, S.rate * 1000); }
+function restartTicker() { clearTimeout(tickTimer); setBarDuration(); tickTimer = setTimeout(tick, S.rate * 1000); }
+
+/* ───────────── Springs (Apple's response/damping; port: a Clutter.Timeline that steps the same ODE) ───────────── */
+class Spring {
+  constructor(v, eps = 0.05) { this.v = v; this.t = v; this.vel = 0; this.eps = eps; this.active = false; this.cfg(0.4, 1); }
+  cfg(response, damping) { this.k = (2 * Math.PI / response) ** 2; this.c = 4 * Math.PI * damping / response; return this; }
+  to(t, o = {}) {
+    if (o.response) this.cfg(o.response, o.damping ?? 1);
+    if (o.velocity !== undefined) this.vel = o.velocity;
+    this.t = t;
+    if (reduce || o.instant) { this.v = t; this.vel = 0; this.active = false; Loop.kick(); return; }
+    this.active = true; Loop.kick();
+  }
+  set(v) { this.v = v; this.t = v; this.vel = 0; this.active = false; }
+  step(dt) {
+    const n = Math.ceil(dt * 240), h = dt / n;
+    for (let i = 0; i < n; i++) { const a = -this.k * (this.v - this.t) - this.c * this.vel; this.vel += a * h; this.v += this.vel * h; }
+    if (Math.abs(this.vel) < this.eps * 4 && Math.abs(this.v - this.t) < this.eps) { this.v = this.t; this.vel = 0; this.active = false; }
+  }
+}
+const Loop = {
+  springs: [], running: false, last: 0, onFrame: null,
+  kick() { if (this.running) { return; } this.running = true; this.last = performance.now(); requestAnimationFrame(this.frame); },
+  frame: (now) => {
+    const L = Loop, dt = Math.min((now - L.last) / 1000, 1 / 30); L.last = now;
+    let any = false;
+    for (const s of L.springs) if (s.active) { s.step(dt); any = any || s.active; }
+    L.onFrame && L.onFrame();
+    if (any) requestAnimationFrame(L.frame); else L.running = false;   // no idle loop: sleeps when settled
+  },
+};
+
+/* Rubber-banding past a boundary (Apple's constant .55) */
+const rubber = (over, dim, c = 0.55) => (over * dim * c) / (dim + c * Math.abs(over));
+const band = (x, lo, hi, dim) => x < lo ? lo - rubber(lo - x, dim) : x > hi ? hi + rubber(x - hi, dim) : x;
+const project = (v, d = 0.99) => (v / 1000) * d / (1 - d);
+
+/* ───────────── Floating overlay ───────────── */
+const ov = $('#ov'), ovShell = $('#ovShell'), ovFull = $('#ovFull'), ovMini = $('#ovMini'), ovBtn = $('#ovBtn'), ovGrip = $('#ovGrip');
+const O = {
+  fx: new Spring(0, 0.05), fy: new Spring(0, 0.05),      // full-rect top-left, scene px
+  s: new Spring(1, 0.0005),                              // content scale (font-size)
+  p: new Spring(1, 0.001),                               // 0 = miniature, 1 = full
+  h: 'r', v: 't',                                        // anchor corner (where the button lives)
+  hover: false, suppress: false, dragging: false, resizing: false, leaveT: 0,
+  sizeKey: '', F: { w: 0, h: 0 }, M: { w: 0, h: 0 },
+};
+Loop.springs.push(O.fx, O.fy, O.s, O.p);
+
+function measure() {
+  const key = O.s.v.toFixed(4);
+  if (key === O.sizeKey) return;
+  O.sizeKey = key;
+  ov.style.fontSize = (13 * O.s.v) + 'px';
+  O.F = { w: ovFull.offsetWidth, h: ovFull.offsetHeight };
+  O.M = { w: ovMini.offsetWidth, h: ovMini.offsetHeight };
+}
+const bounds = () => ({ x0: MARGIN, y0: MARGIN, x1: W - MARGIN - O.F.w, y1: H - BAR - MARGIN - O.F.h });
+
+function placeOverlay() {
+  measure();
+  const P = clamp(O.p.v, 0, 1.04), F = O.F, M = O.M;
+  const w = M.w + (F.w - M.w) * P, h = M.h + (F.h - M.h) * P;
+  const ax = O.h === 'r' ? O.fx.v + F.w : O.fx.v, ay = O.v === 'b' ? O.fy.v + F.h : O.fy.v;
+  const left = O.h === 'r' ? ax - w : ax, top = O.v === 'b' ? ay - h : ay;
+  ov.style.width = w + 'px'; ov.style.height = h + 'px';
+  ov.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+  ovShell.style.transformOrigin = `${ax}px ${ay}px`;
+  // Content: the miniature leaves early, the full view arrives late, so the two never read as a double image
+  const Pc = clamp(O.p.v, 0, 1);
+  ovMini.style.opacity = clamp(1 - Pc / 0.4, 0, 1);
+  ovFull.style.opacity = clamp((Pc - 0.35) / 0.55, 0, 1);
+  ovMini.style.visibility = Pc > 0.45 ? 'hidden' : 'visible';
+  ovFull.style.visibility = Pc < 0.3 ? 'hidden' : 'visible';
+  ov.classList.toggle('is-collapsed', Pc < 0.98);
+}
+Loop.onFrame = placeOverlay;
+
+function syncOpacity() {
+  const vis = O.hover || O.dragging || O.resizing || ovOpScrub ? 1 : S.opacity / 100;
+  ov.style.opacity = vis;
+  $('#ovOpV').textContent = S.opacity;
+}
+
+// Expand / collapse (spring, retargets from current value + velocity, so hover-in/out mid-flight never glitches)
+const EXPAND = { response: 0.30, damping: 0.86 }, COLLAPSE = { response: 0.26, damping: 1 };
+function expand() { O.p.to(1, EXPAND); }
+function collapse() { O.p.to(0, COLLAPSE); }
+
+ov.addEventListener('pointerenter', () => {
+  O.hover = true; ov.classList.add('hover'); clearTimeout(O.leaveT); syncOpacity();
+  if (S.mini && !O.suppress) expand();
+});
+ov.addEventListener('pointerleave', () => {
+  if (O.dragging || O.resizing) return;
+  O.hover = false; ov.classList.remove('hover'); syncOpacity();
+  O.suppress = false;
+  clearTimeout(O.leaveT);
+  // A short grace period: crossing the gap between the overlay and something below it doesn't fold it away
+  O.leaveT = setTimeout(() => { if (S.mini && !O.hover && !O.dragging) collapse(); }, 140);
+});
+
+ovBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  setMini(!S.mini, { fromButton: true });
+});
+function setMini(on, { fromButton = false, instant = false } = {}) {
+  S.mini = on; syncControls();
+  ov.classList.toggle('is-mini', on);
+  if (on) {
+    // The pointer is on the button, which stays put: fold now and don't reopen until the pointer leaves once
+    if (fromButton || O.hover) O.suppress = true;
+    O.p.to(0, { ...COLLAPSE, instant });
+  } else {
+    O.p.to(1, { ...EXPAND, instant });
+  }
+}
+
+// Drag: 1:1 from the grab point, rubber-band at screen edges, thrown with momentum
+let drag = null;
+ov.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 || drag || O.resizing) return;              // ignore a second pointer mid-drag
+  if (e.target.closest('.ov-btn, .ov-grip, .ov-op')) return;
+  ov.setPointerCapture(e.pointerId);
+  const p = toScene(e);
+  drag = { id: e.pointerId, sx: p.x, sy: p.y, fx: O.fx.v, fy: O.fy.v, hist: [{ t: performance.now(), x: p.x, y: p.y }], moved: false };
+  O.fx.set(O.fx.v); O.fy.set(O.fy.v);                             // catch it mid-flight, from its current position
+});
+ov.addEventListener('pointermove', (e) => {
+  if (drag && e.pointerId === drag.id) {
+    const p = toScene(e);
+    if (!drag.moved && Math.hypot(p.x - drag.sx, p.y - drag.sy) < 3) return;
+    if (!drag.moved) { drag.moved = true; O.dragging = true; ov.classList.add('dragging'); syncOpacity(); }
+    const b = bounds();
+    O.fx.set(band(drag.fx + p.x - drag.sx, b.x0, b.x1, 160));
+    O.fy.set(band(drag.fy + p.y - drag.sy, b.y0, b.y1, 160));
+    drag.hist.push({ t: performance.now(), x: p.x, y: p.y }); if (drag.hist.length > 8) drag.hist.shift();
+    Loop.kick();
+  } else if (resize && e.pointerId === resize.id) {
+    onResizeMove(e);
+  }
+});
+function endDrag(e) {
+  if (!drag || e.pointerId !== drag.id) return;
+  const d = drag; drag = null;
+  if (d.moved) {
+    const now = performance.now(), recent = d.hist.filter(h => now - h.t < 100);
+    let vx = 0, vy = 0;
+    if (recent.length > 1) { const a = recent[0], z = recent[recent.length - 1], dt = Math.max(16, z.t - a.t) / 1000; vx = (z.x - a.x) / dt; vy = (z.y - a.y) / dt; }
+    vx = clamp(vx, -5000, 5000); vy = clamp(vy, -5000, 5000);
+    const b = bounds();
+    const px = O.fx.v + project(vx), py = O.fy.v + project(vy);
+    const tx = clamp(px, b.x0, b.x1), ty = clamp(py, b.y0, b.y1);
+    const hitX = px !== tx, hitY = py !== ty;
+    O.fx.to(tx, { response: 0.42, damping: hitX ? 0.8 : 1, velocity: vx });
+    O.fy.to(ty, { response: 0.42, damping: hitY ? 0.8 : 1, velocity: vy });
+    O.dragging = false; ov.classList.remove('dragging');
+    updateCorner(tx, ty);
+    // Released outside the overlay? behave like a leave
+    const r = ov.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) ov.dispatchEvent(new PointerEvent('pointerleave'));
+    syncOpacity();
+  }
+}
+ov.addEventListener('pointerup', (e) => { endDrag(e); endResize(e); });
+ov.addEventListener('pointercancel', (e) => { endDrag(e); endResize(e); });
+
+// The anchor corner faces the nearest screen corner, so the miniature always unfolds into the screen —
+// never off it, so it never has to shift away from the cursor (and can't flicker at an edge).
+function updateCorner(tx, ty) {
+  if (O.p.v < 0.98 && O.p.t < 1) return;
+  const cx = tx + O.F.w / 2, cy = ty + O.F.h / 2;
+  const h = cx > W / 2 ? 'r' : 'l', v = cy > (H - BAR) / 2 ? 'b' : 't';
+  if (h === O.h && v === O.v) return;
+  const els = [ovBtn, $('.ov-head', ovFull), $('.ov-rows', ovFull), $('.ov-title', ovFull), $('.ov-op', ovFull)];
+  const before = els.map(x => x.getBoundingClientRect());
+  O.h = h; O.v = v; ov.dataset.h = h; ov.dataset.v = v;
+  placeOverlay();
+  if (reduce) return;
+  els.forEach((x, i) => {
+    const a = x.getBoundingClientRect();
+    const dx = (before[i].left - a.left) / scale, dy = (before[i].top - a.top) / scale;
+    if (Math.abs(dx) + Math.abs(dy) < 0.5) return;
+    // the head's children move with the head; only animate what moved relative to its parent
+    x.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 240, easing: 'cubic-bezier(0.77, 0, 0.175, 1)' });
+  });
+}
+
+// Resize from the bottom-right corner: content scales via font-size (crisp), rubber-banded at limits
+let resize = null;
+const S_MIN = 0.8, S_MAX = 1.8;
+ovGrip.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 || drag || resize) return;
+  e.stopPropagation();
+  ov.setPointerCapture(e.pointerId);
+  const p = toScene(e);
+  O.s.set(O.s.v);
+  resize = { id: e.pointerId, sx: p.x, sy: p.y, s0: O.s.v, F0: { ...O.F }, fx: O.fx.v, fy: O.fy.v };
+  O.resizing = true; ov.classList.add('resizing'); syncOpacity();
+});
+function sMaxFit(r) { return Math.min(S_MAX, r.s0 * Math.min((W - MARGIN - r.fx) / r.F0.w, (H - BAR - MARGIN - r.fy) / r.F0.h)); }
+function onResizeMove(e) {
+  const r = resize, p = toScene(e);
+  const raw = r.s0 * (((r.F0.w + p.x - r.sx) / r.F0.w) + ((r.F0.h + p.y - r.sy) / r.F0.h)) / 2;
+  O.s.set(band(raw, S_MIN, sMaxFit(r), 0.5));
+  O.fx.set(r.fx); O.fy.set(r.fy);         // top-left stays where it is
+  Loop.kick();
+}
+function endResize(e) {
+  if (!resize || e.pointerId !== resize.id) return;
+  const r = resize; resize = null;
+  O.s.to(clamp(O.s.v, S_MIN, sMaxFit(r)), { response: 0.3, damping: 1 });
+  O.resizing = false; ov.classList.remove('resizing');
+  setTimeout(() => { measure(); updateCorner(O.fx.v, O.fy.v); }, 360);
+  const rc = ov.getBoundingClientRect();
+  if (e.clientX < rc.left || e.clientX > rc.right || e.clientY < rc.top || e.clientY > rc.bottom) ov.dispatchEvent(new PointerEvent('pointerleave'));
+  syncOpacity();
+}
+
+// Opacity scrub on the overlay itself: drag sideways or scroll
+const ovOp = $('#ovOp'); let ovOpScrub = null;
+ovOp.addEventListener('pointerdown', (e) => {
+  e.stopPropagation(); ovOp.setPointerCapture(e.pointerId);
+  ovOpScrub = { x: e.clientX, o: S.opacity }; ovOp.classList.add('scrub'); syncOpacity();
+});
+ovOp.addEventListener('pointermove', (e) => {
+  if (!ovOpScrub) return;
+  setOpacity(Math.round(clamp(ovOpScrub.o + (e.clientX - ovOpScrub.x) / scale / 1.5, 20, 100)));
+});
+const endScrub = () => { if (!ovOpScrub) return; ovOpScrub = null; ovOp.classList.remove('scrub'); syncOpacity(); };
+ovOp.addEventListener('pointerup', endScrub); ovOp.addEventListener('pointercancel', endScrub);
+ov.addEventListener('wheel', (e) => { if (!e.target.closest('.ov-head, .ov-mini')) return; e.preventDefault(); setOpacity(clamp(S.opacity + (e.deltaY < 0 ? 5 : -5), 20, 100)); }, { passive: false });
+function setOpacity(v) {
+  S.opacity = v;
+  const r = $('#opRange'); r.value = v; r.style.setProperty('--p', ((v - 20) / 80 * 100) + '%'); $('#opOut').textContent = v + '%';
+  syncOpacity();
+}
+
+function setOverlay(on) {
+  S.overlay = on;
+  ovShell.classList.toggle('on', on);
+  if (!on) { O.hover = false; ov.classList.remove('hover'); }
+  syncControls();
+}
+
+/* ───────────── Menu ───────────── */
+const menu = $('#menu'), widget = $('#widget');
+function positionMenu() {
+  const sr = scene.getBoundingClientRect(), wr = widget.getBoundingClientRect();
+  const cx = (wr.left + wr.width / 2 - sr.left) / scale;
+  const mw = menu.offsetWidth;
+  const left = clamp(cx - mw / 2, MARGIN, W - MARGIN - mw);
+  menu.style.left = left + 'px';
+  menu.style.transformOrigin = `${cx - left}px 100%`;   // grows out of the widget, not out of its own centre
+}
+function setMenu(open, { instant = false } = {}) {
+  if (open === S.menu) return;
+  S.menu = open;
+  if (open) { positionMenu(); renderMenu(); requestAnimationFrame(() => updateSegs()); }
+  if (instant) { menu.classList.add('snap'); requestAnimationFrame(() => requestAnimationFrame(() => menu.classList.remove('snap'))); }
+  menu.classList.toggle('open', open);
+  menu.setAttribute('aria-hidden', String(!open));
+  widget.setAttribute('aria-expanded', String(open));
+  syncControls();
+}
+widget.addEventListener('click', (e) => {
+  // Opened by keyboard (Enter/Space)? appear instantly
+  setMenu(!S.menu, { instant: e.detail === 0 });
+});
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.menu) { setMenu(false, { instant: true }); widget.focus(); } });
+scene.addEventListener('pointerdown', (e) => {
+  if (!S.menu) return;
+  if (e.target.closest('#menu, #widget, #ov')) return;
+  setMenu(false);
+});
+
+/* Segmented controls */
+const segs = [];
+function makeSeg(host, items, get, set, { role = 'radio' } = {}) {
+  host.innerHTML = '';
+  const ind = document.createElement('i'); ind.className = 'seg-ind'; host.appendChild(ind);
+  const btns = items.map(([v, label]) => {
+    const b = document.createElement('button');
+    b.textContent = label; b.dataset.v = v; b.setAttribute('role', role);
+    b.addEventListener('click', () => { if (get() !== v) set(v); });
+    host.appendChild(b); return b;
+  });
+  host.addEventListener('keydown', (e) => {
+    const i = btns.findIndex(b => b.dataset.v === get());
+    const d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+    if (!d) return; e.preventDefault();
+    const n = btns[(i + d + btns.length) % btns.length]; set(n.dataset.v); n.focus();
+  });
+  const seg = { host, ind, btns, get, role, first: true };
+  segs.push(seg); return seg;
+}
+function updateSeg(seg) {
+  const v = seg.get(), attr = seg.role === 'tab' ? 'aria-selected' : 'aria-checked';
+  let active = null;
+  seg.btns.forEach(b => { const on = b.dataset.v === v; b.setAttribute(attr, String(on)); b.tabIndex = on ? 0 : -1; if (on) active = b; });
+  if (!active || !seg.host.offsetParent) return;
+  if (seg.first) { seg.ind.style.transition = 'none'; }
+  seg.ind.style.width = active.offsetWidth + 'px'; seg.ind.style.height = active.offsetHeight + 'px';
+  seg.ind.style.transform = `translate(${active.offsetLeft}px, ${active.offsetTop}px)`;
+  if (seg.first) { seg.ind.offsetWidth; seg.ind.style.transition = ''; seg.first = false; }
+}
+const updateSegs = () => segs.forEach(updateSeg);
+
+const tabs = makeSeg($('#tabs'), [['overview', 'Overview'], ['settings', 'Settings']], () => S.pane, setPane, { role: 'tab' });
+makeSeg($('#segUnit'), UNITS, () => S.unit, (v) => { S.unit = v; applyUnitWidth(); render(); updateSegs(); });
+const RATES = [['0.25', '0.25'], ['0.5', '0.5'], ['1', '1 s'], ['2', '2'], ['5', '5'], ['10', '10'], ['custom', 'Custom']];
+makeSeg($('#segRate'), RATES, () => S.rateMode, (v) => {
+  S.rateMode = v;
+  S.rate = v === 'custom' ? S.customRate : parseFloat(v);
+  toggleSub($('#subCustom'), v === 'custom');
+  $('#rateLbl').textContent = `every ${fmtRate(S.rate)}`;
+  restartTicker(); updateSegs();
+});
+makeSeg($('#segPos'), [['left', 'Left'], ['center', 'Center'], ['right', 'Right']], () => S.position, (v) => { setPosition(v); updateSegs(); });
+const fmtRate = (r) => (+r.toFixed(2)) + ' s';
+$('#customRate').addEventListener('change', (e) => {
+  const v = clamp(parseFloat(e.target.value) || 3, 0.1, 60); e.target.value = v;
+  S.customRate = v; if (S.rateMode === 'custom') { S.rate = v; $('#rateLbl').textContent = `every ${fmtRate(v)}`; restartTicker(); }
+});
+function applyUnitWidth() { el.net.style.setProperty('--vw', S.unit === 'kbps' || S.unit === 'kBs' ? '6ch' : '5ch'); }
+
+/* Pane switch — a crossfade in a container whose height follows; the old pane leaves the flow immediately */
+let paneT = 0;
+function setPane(p, { instant = false } = {}) {
+  if (p === S.pane) return;
+  const from = S.pane; S.pane = p; updateSeg(tabs);
+  const panes = $('#panes'), out = $(`.pane[data-pane="${from}"]`), inn = $(`.pane[data-pane="${p}"]`);
+  const kb = root.classList.contains('kbd');
+  if (instant || kb || !S.menu) {
+    $$('.pane').forEach(x => { x.hidden = x !== inn; x.classList.remove('leaving'); x.style.opacity = ''; x.style.transform = ''; });
+    panes.style.height = ''; updateSegs(); return;
+  }
+  clearTimeout(paneT);
+  const dir = p === 'settings' ? 1 : -1;
+  const h0 = panes.offsetHeight;
+  $$('.pane').forEach(x => { if (x !== out && x !== inn) { x.hidden = true; x.classList.remove('leaving'); } });
+  out.classList.add('leaving');
+  out.style.opacity = '0'; out.style.transform = reduce ? '' : `translateX(${-dir * 8}px)`;
+  inn.hidden = false; inn.classList.remove('leaving');
+  inn.style.transition = 'none'; inn.style.opacity = '0'; inn.style.transform = reduce ? '' : `translateX(${dir * 8}px)`;
+  const h1 = inn.offsetHeight;
+  // Duration scales with distance: a small change doesn't get a big, flickery fade
+  const dur = Math.round(clamp(Math.abs(h1 - h0) * 0.9, 160, 260));
+  panes.style.transition = 'none'; panes.style.height = h0 + 'px'; panes.offsetHeight;
+  panes.style.transition = `height ${dur}ms var(--ease-out)`; panes.style.height = h1 + 'px';
+  inn.offsetHeight; inn.style.transition = ''; inn.style.opacity = '1'; inn.style.transform = 'none';
+  updateSegs();
+  paneT = setTimeout(() => { out.hidden = true; out.classList.remove('leaving'); out.style.opacity = ''; out.style.transform = ''; panes.style.height = ''; panes.style.transition = ''; }, Math.max(dur, 220) + 20);
+}
+
+/* Sub-option disclosure: animates from the current height, so toggling twice quickly reverses smoothly */
+function toggleSub(node, open, instant = false) {
+  node.inert = !open;
+  if (instant || root.classList.contains('kbd') || !S.menu || reduce) {
+    node.style.transition = reduce && !instant ? 'opacity 160ms ease' : 'none';
+    node.style.height = open ? '' : '0px'; node.classList.toggle('closed', !open);
+    node.offsetHeight; node.style.transition = '';
+    return;
+  }
+  const cur = node.getBoundingClientRect().height / scale;
+  node.style.transition = 'none'; node.style.height = 'auto'; node.classList.remove('closed');
+  const target = open ? node.scrollHeight : 0;
+  node.style.height = cur + 'px'; node.style.opacity = open ? (cur ? '' : '0') : '';
+  node.offsetHeight;
+  node.style.transition = '';
+  node.style.height = target + 'px'; node.style.opacity = open ? '1' : '0';
+  clearTimeout(node._t);
+  node._t = setTimeout(() => { if (open) { node.style.height = ''; } else { node.classList.add('closed'); node.style.height = ''; } node.style.opacity = ''; }, 230);
+}
+
+/* Switches */
+$$('.sw').forEach(sw => sw.addEventListener('click', () => {
+  const k = sw.dataset.key, v = !S[k];
+  if (k === 'stats') setStats(v);
+  else if (k === 'temps') { S.temps = v; root.classList.toggle('temps', v); }
+  else if (k === 'bars') { S.bars = v; root.classList.toggle('bars', v); }
+  else if (k === 'overlay') setOverlay(v);
+  else if (k === 'mini') { if (S.overlay) setMini(v); }
+  syncControls();
+  if (S.menu) positionMenu();
+}));
+function setStats(v) {
+  S.stats = v;
+  $('#stats').hidden = !v; $('#wDiv').hidden = !v;
+  if (!v && S.overlay) setOverlay(false);
+  syncControls();
+}
+
+$('#opRange').addEventListener('input', (e) => setOpacity(+e.target.value));
+
+/* Position in the bar — the widget (and its open menu) glide to the new slot: spatial consistency */
+function setPosition(pos, { instant = false } = {}) {
+  S.position = pos;
+  const slot = $('#slot-' + pos);
+  const b = widget.getBoundingClientRect();
+  const mb = menu.getBoundingClientRect();
+  slot.appendChild(widget);
+  if (S.menu) positionMenu();
+  if (instant || reduce || root.classList.contains('kbd')) return;
+  const a = widget.getBoundingClientRect(), ma = menu.getBoundingClientRect();
+  const ease = 'cubic-bezier(0.77, 0, 0.175, 1)';
+  widget.animate([{ transform: `translateX(${(b.left - a.left) / scale}px)` }, { transform: 'none' }], { duration: 260, easing: ease });
+  if (S.menu) menu.animate([{ transform: `translateX(${(mb.left - ma.left) / scale}px)` }, { transform: 'none' }], { duration: 260, easing: ease });
+}
+
+/* Theme */
+function setTheme(t, instant = false) {
+  S.theme = t;
+  if (!instant && !reduce) { root.classList.add('theming'); clearTimeout(setTheme._t); setTheme._t = setTimeout(() => root.classList.remove('theming'), 280); }
+  root.dataset.theme = t;
+  syncControls();
+}
+
+/* Keep every control in sync with state */
+function syncControls() {
+  const set = (id, v) => { const n = $(id); if (n) n.setAttribute('aria-checked', String(v)); };
+  set('#swStats', S.stats); set('#swTemps', S.temps); set('#swBars', S.bars); set('#swOverlay', S.overlay); set('#swMini', S.mini);
+  toggleSub($('#subStats'), S.stats, syncControls.instant);
+  toggleSub($('#subOverlay'), S.overlay, syncControls.instant);
+  const c = (k, v) => $(`#ctrl [data-c="${k}"]`).setAttribute('aria-pressed', String(v));
+  c('menu', S.menu); c('overlay', S.overlay); c('mini', S.overlay && S.mini); c('stats', S.stats); c('theme', S.theme === 'light'); c('reduce', reduce);
+}
+
+/* ───────────── Concept card ───────────── */
+$('#cardToggle').addEventListener('click', () => {
+  const card = $('#card'), body = $('#cardBody'), open = card.classList.contains('collapsed');
+  const h = body.scrollHeight;
+  body.style.height = (open ? 0 : h) + 'px'; body.offsetHeight;
+  body.style.height = (open ? h : 0) + 'px'; body.style.opacity = open ? '1' : '0';
+  card.classList.toggle('collapsed', !open);
+  $('#cardToggle').setAttribute('aria-expanded', String(open));
+  clearTimeout(body._t); body._t = setTimeout(() => { if (open) body.style.height = ''; }, 240);
+});
+$('#ctrl').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  const c = b.dataset.c;
+  if (c === 'menu') setMenu(!S.menu);
+  if (c === 'overlay') { if (!S.stats) setStats(true); setOverlay(!S.overlay); }
+  if (c === 'mini') { if (!S.stats) setStats(true); if (!S.overlay) setOverlay(true); setMini(!S.mini); }
+  if (c === 'stats') setStats(!S.stats);
+  if (c === 'theme') setTheme(S.theme === 'light' ? 'dark' : 'light');
+  if (c === 'reduce') { reduce = !reduce; root.classList.toggle('reduce', reduce); syncControls(); }
+});
+
+/* ───────────── Clock ───────────── */
+function clock() {
+  const d = new Date();
+  $('#clock').textContent = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+  $('#date').textContent = d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+}
+clock(); setInterval(clock, 15000);
+
+/* ───────────── URL hash states: #menu #overlay #mini #light #settings (comma-combinable) ───────────── */
+function applyHash() {
+  const f = new Set(location.hash.replace('#', '').split(',').filter(Boolean));
+  root.classList.add('instant');
+  syncControls.instant = true;
+  setTheme(f.has('light') ? 'light' : 'dark', true);
+  if (f.has('nostats')) setStats(false); else setStats(true);
+  const wantOv = f.has('overlay') || f.has('mini');
+  setOverlay(wantOv);
+  setMini(f.has('mini'), { instant: true });
+  if (f.has('settings')) setPane('settings', { instant: true }); else setPane('overview', { instant: true });
+  setMenu(f.has('menu') || f.has('settings'), { instant: true });
+  O.fx.set(O.fx.v); O.fy.set(O.fy.v);
+  placeOverlay(); updateSegs();
+  syncControls(); syncControls.instant = false;
+  requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('instant')));
+}
+addEventListener('hashchange', applyHash);
+
+/* ───────────── Boot ───────────── */
+root.classList.add('temps', 'bars');
+if (reduce) root.classList.add('reduce');
+matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', (e) => { reduce = e.matches; root.classList.toggle('reduce', reduce); syncControls(); });
+applyUnitWidth(); setBarDuration();
+for (let i = 0; i < 60; i++) step(1);
+D.totDn = 3.42 * 1024 ** 3; D.totUp = 412 * 1024 ** 2;
+D.burst = 5; D.burstDn = 18.6 * 1024 ** 2; D.burstUp = 1.24 * 1024 ** 2; step(1);
+
+function initOverlayPos() {
+  O.sizeKey = ''; measure();
+  O.fx.set(W - 24 - O.F.w); O.fy.set(24);
+  placeOverlay();
+}
+initOverlayPos();
+render();
+applyHash();
+tickTimer = setTimeout(tick, S.rate * 1000);
+document.fonts && document.fonts.ready.then(() => { O.sizeKey = ''; const right = O.fx.v + O.F.w; measure(); if (O.h === 'r') O.fx.set(right - O.F.w); placeOverlay(); updateSegs(); positionMenu(); });
+})();
+</script>
+</body>
+</html>

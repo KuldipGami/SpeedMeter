@@ -1,0 +1,975 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SpeedMeter · Halo</title>
+<style>
+/* =====================================================================
+   HALO — SpeedMeter concept C (Mobile App UI/UX Design skill)
+   Type scale: 11 / 13 / 20 / 32 px · weights 400 / 600 · spacing on 4/8 grid
+   ===================================================================== */
+:root{
+  --font: Inter, system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+  /* motion tokens (ported 1:1 to Clutter easing modes, see concept card) */
+  --ease-out-quint: cubic-bezier(.22,1,.36,1);     /* EASE_OUT_QUINT */
+  --ease-out-quart: cubic-bezier(.25,1,.5,1);      /* EASE_OUT_QUART */
+  --ease-out-cubic: cubic-bezier(.33,1,.68,1);     /* EASE_OUT_CUBIC */
+  --ease-out-quad:  cubic-bezier(.5,1,.89,1);      /* EASE_OUT_QUAD  */
+  --ease-in-quad:   cubic-bezier(.55,.085,.68,.53);/* EASE_IN_QUAD   */
+  --ease-out-back:  cubic-bezier(.34,1.56,.64,1);  /* EASE_OUT_BACK  */
+  --data-dur: 600ms;
+  color-scheme: dark;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden;background:#07090d;font-family:var(--font);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.instant, .instant *{transition:none !important;animation:none !important}
+
+/* ---------- theme tokens (60 neutral / 30 text / 10 accent) ---------- */
+#scene{
+  --fg:255,255,255;
+  --t1:rgba(var(--fg),1); --t2:rgba(var(--fg),.8); --t3:rgba(var(--fg),.6);
+  --sheet:rgba(22,24,31,.9); --card:rgba(255,255,255,.05); --card-line:rgba(255,255,255,.07);
+  --hover:rgba(255,255,255,.06); --press:rgba(255,255,255,.11);
+  --track:rgba(255,255,255,.1); --track-strong:rgba(255,255,255,.18);
+  --accent:#4cb8ff; --accent-soft:rgba(76,184,255,.16); --on-accent:#04121f;
+  --down:#4cb8ff; --up:#b392ff; --cpu:#ff9f5a; --gpu:#6fdc8c; --ram:#ffd166; --disk:#ff7aa8; --hot:#ff5f57;
+  --taskbar:rgba(14,16,22,.94); --taskbar-line:rgba(255,255,255,.06);
+  --shadow:0 24px 48px rgba(2,10,30,.5), 0 4px 12px rgba(2,10,30,.32);
+  --glass:rgba(18,20,27,.8); --glass-line:rgba(255,255,255,.09);
+  --thumb:#fff;
+}
+#scene[data-theme="light"]{
+  --fg:13,17,23;
+  --t1:rgba(var(--fg),1); --t2:rgba(var(--fg),.8); --t3:rgba(var(--fg),.6);
+  --sheet:rgba(242,243,247,.94); --card:#fff; --card-line:rgba(20,40,80,.07);
+  --hover:rgba(13,17,23,.05); --press:rgba(13,17,23,.09);
+  --track:rgba(13,17,23,.08); --track-strong:rgba(13,17,23,.16);
+  --accent:#0a7cff; --accent-soft:rgba(10,124,255,.12); --on-accent:#fff;
+  --down:#0a7cff; --up:#7c4dff; --cpu:#e5650f; --gpu:#1f9d4c; --ram:#b98300; --disk:#d63a72; --hot:#e0302a;
+  --taskbar:rgba(247,248,251,.95); --taskbar-line:rgba(20,40,80,.08);
+  --shadow:0 24px 48px rgba(40,60,110,.22), 0 4px 12px rgba(40,60,110,.12);
+  --glass:rgba(255,255,255,.82); --glass-line:rgba(20,40,80,.08);
+  color-scheme: light;
+}
+
+/* ---------- stage / scene (1440x900, letterboxed) ---------- */
+#stage{position:fixed;inset:0;overflow:hidden}
+#scene{position:absolute;left:50%;top:50%;width:1440px;height:900px;transform-origin:0 0;overflow:hidden;color:var(--t1);user-select:none}
+.wall{position:absolute;inset:0;transition:opacity 400ms ease}
+.wall.dark{background:
+  radial-gradient(900px 620px at 18% 12%, rgba(70,110,190,.55), transparent 65%),
+  radial-gradient(800px 600px at 88% 78%, rgba(30,130,140,.45), transparent 65%),
+  radial-gradient(700px 500px at 60% 30%, rgba(110,80,170,.25), transparent 70%),
+  linear-gradient(160deg,#0e1830 0%,#142440 48%,#0b2530 100%)}
+.wall.light{opacity:0;background:
+  radial-gradient(900px 620px at 18% 12%, rgba(170,200,255,.9), transparent 65%),
+  radial-gradient(800px 600px at 88% 78%, rgba(160,225,220,.85), transparent 65%),
+  radial-gradient(700px 500px at 60% 30%, rgba(230,200,245,.7), transparent 70%),
+  linear-gradient(160deg,#dfe8f7 0%,#eef0f8 48%,#e2f1f0 100%)}
+#scene[data-theme="light"] .wall.light{opacity:1}
+.hills{position:absolute;left:0;right:0;bottom:48px;width:1440px;height:360px}
+.hills path{transition:fill 400ms ease}
+#h1{fill:rgba(40,70,120,.35)} #h2{fill:rgba(10,30,50,.45)}
+#scene[data-theme="light"] #h1{fill:rgba(150,180,230,.35)} #scene[data-theme="light"] #h2{fill:rgba(120,190,190,.3)}
+
+/* ---------- taskbar ---------- */
+#taskbar{position:absolute;left:0;right:0;bottom:0;height:48px;background:var(--taskbar);border-top:1px solid var(--taskbar-line);display:flex;align-items:center;padding:0 8px;transition:background-color 240ms ease;z-index:20}
+.tb-left,.tb-right{display:flex;align-items:center;gap:4px;height:100%}
+.tb-left{flex:1}
+.tb-right{flex:1;justify-content:flex-end}
+.tb-center{position:absolute;left:50%;top:0;height:100%;transform:translateX(-50%);display:flex;align-items:center}
+.tb-btn{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;transition:background-color 120ms ease, transform 220ms var(--ease-out-back)}
+.tb-btn:hover{background:var(--hover)}
+.tb-btn:active{transform:scale(.94);transition-duration:80ms}
+.tb-btn svg{display:block}
+.tb-app{position:relative}
+.tb-app.run::after{content:"";position:absolute;bottom:2px;left:50%;width:16px;height:3px;margin-left:-8px;border-radius:2px;background:var(--accent)}
+.tray{display:flex;align-items:center;gap:12px;padding:0 8px;height:40px;border-radius:12px;color:var(--t2)}
+.tray:hover{background:var(--hover)}
+.clock{display:flex;flex-direction:column;align-items:flex-end;justify-content:center;height:40px;padding:0 8px;border-radius:12px;font-size:13px;line-height:16px;color:var(--t1)}
+.clock span+span{font-size:11px;line-height:16px;color:var(--t3)}
+.slot{display:flex;align-items:center;height:100%}
+
+/* ---------- SpeedMeter taskbar pill ---------- */
+#pill{display:flex;align-items:center;gap:16px;height:40px;padding:0 12px;border-radius:12px;position:relative;cursor:pointer;
+  transition:background-color 140ms ease, transform 220ms var(--ease-out-back), box-shadow 200ms ease}
+#pill:hover{background:var(--hover)}
+#pill:active{transform:scale(.97);transition-duration:80ms}
+#pill.active{background:var(--accent-soft);box-shadow:inset 0 0 0 1px rgba(255,255,255,.04)}
+.spd{display:flex;flex-direction:column;justify-content:center;gap:0}
+.spd-row{display:flex;align-items:center;gap:4px;height:16px}
+.spd-row svg{flex:none}
+.spd-n{font-size:13px;line-height:16px;font-weight:600;text-align:right;color:var(--t1)}
+.spd-u{font-size:11px;line-height:16px;color:var(--t3);min-width:4.2ch}
+.chips{display:flex;align-items:center;gap:12px;overflow:hidden;transition:max-width 320ms var(--ease-out-quart), opacity 200ms ease;max-width:640px}
+.chips.off{max-width:0;opacity:0}
+.chip{display:flex;align-items:center;gap:8px;flex:none}
+.chip .ring{transition:width 240ms var(--ease-out-quart), opacity 160ms ease, margin 240ms var(--ease-out-quart)}
+.norings .chip .ring{width:0;opacity:0;margin-right:-8px}
+.chip-s{display:flex;flex-direction:column}
+.chip-l{font-size:11px;line-height:14px;font-weight:600;letter-spacing:.04em;color:var(--t3)}
+.chip-v{font-size:13px;line-height:16px;font-weight:600;display:flex;gap:4px}
+.chip-v .v{min-width:4ch;text-align:left}
+.chip-v .t{min-width:3ch;color:var(--t3);font-weight:400;transition:color 200ms ease}
+.notemps .chip-v .t{display:none}
+.hot{color:var(--hot) !important}
+
+/* ---------- rings (cairo arcs in St.DrawingArea) ---------- */
+.ring{display:block;flex:none;transform:rotate(-90deg)}
+.ring circle{fill:none}
+.ring .trk{stroke:var(--c);stroke-opacity:.2}
+.ring .arc{stroke:var(--c);stroke-linecap:round;transition:stroke-dashoffset var(--data-dur) var(--ease-out-cubic), stroke-opacity 200ms ease}
+.asleep .trk{stroke-dasharray:2 3;stroke:var(--t3);stroke-opacity:.5}
+.asleep .arc{stroke-opacity:0}
+
+/* ---------- menu sheet (opens upward) ---------- */
+#menu{position:absolute;bottom:56px;width:400px;z-index:30;opacity:0;visibility:hidden;transform:translateY(12px) scale(.94);
+  transition:opacity 160ms var(--ease-in-quad), transform 160ms var(--ease-in-quad), visibility 0s linear 160ms}
+#menu.open{opacity:1;visibility:visible;transform:none;
+  transition:opacity 200ms var(--ease-out-quint), transform 320ms var(--ease-out-quint), visibility 0s}
+.sheet{background:var(--sheet);border:1px solid var(--card-line);border-radius:24px;box-shadow:var(--shadow);padding:16px;
+  backdrop-filter:blur(24px) saturate(1.4);-webkit-backdrop-filter:blur(24px) saturate(1.4);transition:background-color 240ms ease}
+.stag{opacity:0;transform:translateY(8px)}
+#menu.open .stag{opacity:1;transform:none;transition:opacity 240ms var(--ease-out-cubic) calc(40ms + var(--i)*30ms), transform 240ms var(--ease-out-cubic) calc(40ms + var(--i)*30ms)}
+.pages{overflow:hidden;margin:0 -16px;}
+.track{display:flex;width:800px;transition:transform 300ms var(--ease-out-quart)}
+.track.s{transform:translateX(-400px)}
+.page{width:400px;flex:none;padding:0 16px;height:632px;display:flex;flex-direction:column;gap:16px;overflow-y:auto;scrollbar-width:none}
+.page::-webkit-scrollbar{display:none}
+.card{background:var(--card);border:1px solid var(--card-line);border-radius:16px;padding:16px;transition:background-color 240ms ease}
+.lbl{font-size:11px;line-height:16px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--t3)}
+.t1{font-size:13px;line-height:16px;color:var(--t1)}
+.t2{font-size:11px;line-height:16px;color:var(--t3);transition:color 200ms ease}
+.row-h{display:flex;align-items:center;gap:8px;height:16px}
+.sp{flex:1}
+.live{width:8px;height:8px;border-radius:4px;background:var(--gpu);box-shadow:0 0 0 0 var(--gpu)}
+#menu.open .live{animation:livePulse 2s var(--ease-out-cubic) 3}
+@keyframes livePulse{0%{box-shadow:0 0 0 0 rgba(111,220,140,.5)}100%{box-shadow:0 0 0 8px rgba(111,220,140,0)}}
+.peak{display:inline-flex;align-items:center;gap:4px;font-size:11px;line-height:16px;color:var(--t3);padding:0 8px;height:24px;border-radius:12px;background:var(--accent-soft);margin:-4px 0;transform-origin:100% 50%}
+.peak b{color:var(--accent);font-weight:600}
+.peak svg{color:var(--accent)}
+.peak.pop{animation:pop 420ms var(--ease-out-back)}
+@keyframes pop{0%{transform:scale(1)}40%{transform:scale(1.12);box-shadow:0 0 0 6px var(--accent-soft)}100%{transform:scale(1)}}
+.net-big{display:flex;gap:16px;margin-top:16px}
+.nb{flex:1;min-width:0}
+.nb-l{display:flex;align-items:center;gap:4px;font-size:11px;line-height:16px;color:var(--t3)}
+.big{display:flex;align-items:baseline;gap:4px;margin-top:4px;height:40px}
+.big .n{font-size:32px;line-height:40px;font-weight:600;letter-spacing:-.02em}
+.big .u{font-size:13px;line-height:16px;color:var(--t3)}
+.spark{display:block;width:100%;height:48px;margin-top:8px;overflow:visible}
+.spark path{vector-effect:non-scaling-stroke}
+.hair{height:1px;background:var(--card-line);margin:16px -16px 12px}
+.today{display:flex;align-items:center;gap:12px;font-size:13px;line-height:16px}
+.today b{font-weight:600}
+.today .ar{display:inline-flex;align-items:center;gap:4px}
+
+.sys{padding:4px 16px}
+.srow{display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 0}
+.srow+.srow{border-top:1px solid var(--card-line)}
+.srow .st{flex:1;min-width:0}
+.srow .t1{text-wrap:balance}
+.sv{font-size:20px;line-height:24px;font-weight:600;text-align:right;min-width:4ch}
+.sv.dim{color:var(--t3);font-size:13px;font-family:var(--font);font-weight:400}
+
+/* quick toggles — Control Center style */
+.qt{display:flex;justify-content:space-around;padding:0 8px;margin-top:auto}
+.qbtn{display:flex;flex-direction:column;align-items:center;gap:4px;width:88px;padding:4px 0;border-radius:16px;transition:opacity 200ms ease}
+.qc{width:48px;height:48px;border-radius:24px;display:grid;place-items:center;background:var(--card);border:1px solid var(--card-line);color:var(--t2);
+  transition:background-color 200ms ease, color 200ms ease, transform 220ms var(--ease-out-back), box-shadow 200ms ease}
+.qbtn:hover .qc{background:var(--press)}
+.qbtn:active .qc{transform:scale(.9);transition-duration:80ms}
+.qbtn.on .qc{background:var(--accent);color:var(--on-accent);border-color:transparent;box-shadow:inset 0 1px 0 rgba(255,255,255,.35), 0 4px 12px var(--accent-soft)}
+.ql{font-size:11px;line-height:16px;color:var(--t2)}
+.qbtn.dis{opacity:.4;pointer-events:none}
+
+/* segmented control with sliding thumb */
+.seg{position:relative;display:grid;gap:4px;padding:4px;border-radius:12px;background:var(--track)}
+.seg .thumb{position:absolute;left:0;top:0;border-radius:8px;background:var(--card);box-shadow:0 1px 4px rgba(0,0,0,.18), inset 0 1px 0 rgba(255,255,255,.06);
+  transition:transform 260ms var(--ease-out-quart), width 260ms var(--ease-out-quart), height 260ms var(--ease-out-quart)}
+#scene[data-theme="dark"] .seg .thumb{background:rgba(255,255,255,.14)}
+.seg button{position:relative;height:32px;border-radius:8px;font-size:13px;color:var(--t3);transition:color 160ms ease, transform 220ms var(--ease-out-back);display:flex;align-items:center;justify-content:center;gap:4px}
+.seg button:hover{color:var(--t2)}
+.seg button:active{transform:scale(.95);transition-duration:80ms}
+.seg button.sel{color:var(--t1);font-weight:600}
+.tabbar{grid-template-columns:1fr 1fr;margin-top:16px}
+
+/* settings */
+.grp{padding:0 16px}
+.trow{display:flex;align-items:center;gap:12px;min-height:48px;padding:8px 0;cursor:pointer;border-radius:8px;position:relative}
+.trow::before{content:"";position:absolute;inset:0 -8px;border-radius:8px;background:var(--hover);opacity:0;transition:opacity 120ms ease}
+.trow:hover::before{opacity:1}
+.trow > *{position:relative}
+.trow .st{flex:1}
+.ind{padding-left:16px;border-left:2px solid var(--card-line);margin-left:4px}
+.sep{border-top:1px solid var(--card-line)}
+.collapse{overflow:hidden;transition:height 260ms var(--ease-out-quart), opacity 200ms ease}
+.collapse.closed{opacity:0}
+.sw{flex:none;width:40px;height:24px;border-radius:12px;background:var(--track-strong);position:relative;transition:background-color 200ms ease}
+.sw::after{content:"";position:absolute;left:2px;top:2px;width:20px;height:20px;border-radius:10px;background:var(--thumb);
+  box-shadow:0 2px 4px rgba(0,0,0,.25);transition:transform 260ms var(--ease-out-back), width 160ms var(--ease-out-quad)}
+.trow.on .sw{background:var(--accent)}
+.trow.on .sw::after{transform:translateX(16px)}
+.trow:active .sw::after{width:24px}
+.trow.on:active .sw::after{transform:translateX(12px)}
+.sh{display:flex;align-items:center;justify-content:space-between;margin:0 4px -8px}
+.oprow{display:flex;align-items:center;gap:12px;height:56px}
+.oprow .t1{width:56px}
+.fslider{flex:1;position:relative;height:32px;border-radius:16px;background:var(--track);overflow:hidden;cursor:ew-resize;
+  transition:transform 200ms var(--ease-out-back)}
+.fslider:active{transform:scale(1.02)}
+.fslider .fill{position:absolute;left:0;top:0;bottom:0;background:var(--accent);border-radius:16px;box-shadow:inset 0 1px 0 rgba(255,255,255,.3)}
+.fslider .ico{position:absolute;left:8px;top:8px;color:var(--on-accent)}
+.fv{font-size:13px;line-height:16px;font-weight:600;color:var(--t1);width:4ch;text-align:right}
+.fslider:focus-visible, .trow:focus-visible, .seg button:focus-visible, .qbtn:focus-visible .qc{outline:2px solid var(--accent);outline-offset:2px}
+.units{grid-template-columns:repeat(3,1fr)}
+.rates{grid-template-columns:repeat(7,1fr)}
+.rates button{padding:0}
+.posseg{grid-template-columns:repeat(3,56px)}
+.stepper{display:flex;align-items:center;justify-content:space-between;height:40px;margin-top:8px;padding:0 4px;border-radius:12px;background:var(--track)}
+.stepper button{width:32px;height:32px;border-radius:8px;font-size:20px;line-height:24px;color:var(--t1);transition:background-color 120ms ease, transform 220ms var(--ease-out-back)}
+.stepper button:hover{background:var(--hover)}
+.stepper button:active{transform:scale(.9);transition-duration:80ms}
+.stepper .mono{font-size:13px;font-weight:600}
+.sub{display:flex;flex-direction:column;gap:8px;padding:12px 16px}
+.sub.inline{flex-direction:row;align-items:center}
+.sub > .collapse{margin-top:-8px}
+.sub + .sub{border-top:1px solid var(--card-line)}
+
+/* ---------- floating overlay widget ---------- */
+#ov{position:absolute;z-index:10;transition:left 280ms var(--ease-out-quart), top 280ms var(--ease-out-quart), width 280ms var(--ease-out-quart), height 280ms var(--ease-out-quart), opacity 200ms ease}
+#ov.drag{transition:opacity 200ms ease}
+.ov-pop{position:absolute;inset:0;transition:opacity 160ms var(--ease-in-quad), transform 160ms var(--ease-in-quad), visibility 0s linear 160ms;opacity:0;visibility:hidden;transform:scale(.92)}
+#ov.show .ov-pop{opacity:1;visibility:visible;transform:none;transition:opacity 200ms var(--ease-out-cubic), transform 260ms var(--ease-out-back), visibility 0s}
+.ov-clip{position:absolute;inset:0;overflow:hidden;border-radius:24px;background:var(--glass);border:1px solid var(--glass-line);box-shadow:var(--shadow);
+  backdrop-filter:blur(20px) saturate(1.4);-webkit-backdrop-filter:blur(20px) saturate(1.4);cursor:grab;transition:background-color 240ms ease}
+#ov.drag .ov-clip{cursor:grabbing}
+.ov-full,.ov-mini{position:absolute}
+.ov-full{display:flex;gap:1em;padding:1em;transition:opacity 140ms ease 60ms}
+.ov-mini{width:46px;height:46px;display:grid;place-items:center;opacity:0;transition:opacity 100ms ease;pointer-events:none}
+#ov[data-c="tr"] .ov-full, #ov[data-c="tr"] .ov-mini{right:0;top:0}
+#ov[data-c="tl"] .ov-full, #ov[data-c="tl"] .ov-mini{left:0;top:0}
+#ov[data-c="br"] .ov-full, #ov[data-c="br"] .ov-mini{right:0;bottom:0}
+#ov[data-c="bl"] .ov-full, #ov[data-c="bl"] .ov-mini{left:0;bottom:0}
+#ov.mini:not(.exp) .ov-full{opacity:0;transition:opacity 100ms ease}
+#ov.mini:not(.exp) .ov-mini{opacity:1;transition:opacity 140ms ease 120ms}
+.ov-rings{width:8em;height:8em;flex:none}
+.ov-rings svg{width:100%;height:100%}
+.ov-list{flex:1;display:flex;flex-direction:column;min-width:0}
+.ov-row{height:2em;display:flex;align-items:center;gap:.5em}
+.ov-dot{width:.5em;height:.5em;border-radius:.25em;background:var(--c);flex:none}
+.ov-lab{font-size:.6875em;font-weight:600;letter-spacing:.06em;color:var(--t3);flex:1}
+.ov-val{font-size:1.25em;font-weight:600;text-align:right;min-width:4ch}
+.ov-tmp{font-size:.8125em;color:var(--t3);min-width:3ch;text-align:right}
+.ov-val.slp{font-size:.8125em;font-weight:400;color:var(--t3);font-family:var(--font)}
+#ov.notemps .ov-tmp{display:none}
+.ov-grid{display:none;flex:1;grid-template-columns:1fr 1fr;gap:.5em}
+#ov.norings .ov-rings, #ov.norings .ov-list{display:none}
+#ov.norings .ov-grid{display:grid}
+.ov-cell{border-radius:.75em;background:var(--track);padding:.5em .75em;display:flex;flex-direction:column;justify-content:center}
+.ov-cell .ov-lab{flex:none;display:flex;align-items:center;gap:.5em}
+.ov-cell .bigv{display:flex;align-items:baseline;gap:.5em}
+.ov-cell .ov-val{font-size:2em;line-height:1.1;text-align:left;min-width:0}
+.ov-cell .ov-val.slp{font-size:.8125em}
+.mini-cpu{display:flex;flex-direction:column;align-items:center;line-height:1}
+.mini-cpu b{font-family:var(--mono);font-size:13px;font-weight:600}
+.mini-cpu span{font-size:8px;letter-spacing:.06em;color:var(--t3);margin-top:2px;font-weight:600}
+.ov-badge{position:absolute;width:24px;height:24px;border-radius:12px;display:grid;place-items:center;background:var(--accent);color:var(--on-accent);
+  box-shadow:0 2px 8px rgba(0,0,0,.3), inset 0 1px 0 rgba(255,255,255,.35);opacity:0;transform:scale(.6);z-index:2;
+  transition:opacity 140ms ease, transform 220ms var(--ease-out-back)}
+#ov.hov .ov-badge{opacity:1;transform:none}
+.ov-badge:hover{filter:brightness(1.1)}
+.ov-badge:active{transform:scale(.88) !important;transition-duration:80ms}
+#ov[data-c="tr"] .ov-badge{right:-4px;top:-4px}
+#ov[data-c="tl"] .ov-badge{left:-4px;top:-4px}
+#ov[data-c="br"] .ov-badge{right:-4px;bottom:-4px}
+#ov[data-c="bl"] .ov-badge{left:-4px;bottom:-4px}
+#ov.mini:not(.exp) .ov-badge{transform:scale(.85)}
+.ov-grip{position:absolute;right:0;bottom:0;width:24px;height:24px;cursor:nwse-resize;opacity:0;transition:opacity 140ms ease;color:var(--t3);z-index:2}
+#ov.hov:not(.mini) .ov-grip{opacity:1}
+.ov-grip svg{position:absolute;right:6px;bottom:6px}
+.ov-hud{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) scale(.9);padding:4px 12px;border-radius:12px;background:var(--sheet);border:1px solid var(--card-line);
+  font-size:13px;line-height:16px;font-weight:600;opacity:0;transition:opacity 160ms ease, transform 220ms var(--ease-out-back);pointer-events:none;white-space:nowrap}
+.ov-hud.on{opacity:1;transform:translate(-50%,-50%)}
+
+/* ---------- concept card (outside the scene) ---------- */
+#card{position:fixed;left:16px;top:16px;width:320px;z-index:100;border-radius:16px;background:rgba(12,14,19,.9);color:rgba(255,255,255,.92);
+  border:1px solid rgba(255,255,255,.08);box-shadow:0 16px 40px rgba(0,0,0,.45);font-size:11px;line-height:16px;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+#card header{display:flex;align-items:center;gap:8px;padding:12px 12px 12px 16px}
+#card h1{font-size:13px;line-height:16px;font-weight:600}
+#card h1 span{color:rgba(255,255,255,.6);font-weight:400}
+#card .cbody{padding:0 16px 16px;display:flex;flex-direction:column;gap:12px;overflow:auto;scrollbar-width:thin}
+#card.min .cbody{display:none}
+#card h2{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:rgba(255,255,255,.6);margin-bottom:4px}
+#card ul{list-style:none;display:flex;flex-direction:column;gap:2px}
+#card li{color:rgba(255,255,255,.8)}
+#card li b{color:#fff;font-weight:600}
+#card code{font-family:var(--mono);font-size:11px;color:#9fd6ff}
+.ctl{display:flex;flex-wrap:wrap;gap:4px}
+.ctl button{height:28px;padding:0 12px;border-radius:14px;background:rgba(255,255,255,.08);font-size:11px;font-weight:600;transition:background-color 140ms ease, transform 220ms var(--ease-out-back)}
+.ctl button:hover{background:rgba(255,255,255,.14)}
+.ctl button:active{transform:scale(.94);transition-duration:80ms}
+.ctl button.on{background:#4cb8ff;color:#04121f}
+.cmin{margin-left:auto;width:28px;height:28px;border-radius:14px;display:grid;place-items:center;background:rgba(255,255,255,.08)}
+.cmin svg{transition:transform 240ms var(--ease-out-quart)}
+#card.min .cmin svg{transform:rotate(180deg)}
+
+@media (prefers-reduced-motion: reduce){
+  *, *::before, *::after{transition-duration:0ms !important;animation:none !important;transition-delay:0ms !important}
+  #menu, #menu.open, .ov-pop, #ov.show .ov-pop, .ov-full, .ov-mini, #ov.mini:not(.exp) .ov-full, #ov.mini:not(.exp) .ov-mini{transition-property:opacity !important;transition-duration:120ms !important;transform:none !important}
+}
+</style>
+</head>
+<body class="instant">
+<div id="stage">
+<div id="scene" data-theme="dark">
+  <div class="wall dark"></div><div class="wall light"></div>
+  <svg class="hills" viewBox="0 0 1440 360" preserveAspectRatio="none" aria-hidden="true">
+    <path id="h1" d="M0 220 C 240 150, 420 190, 640 170 S 1080 110, 1440 170 L1440 360 L0 360Z"/>
+    <path id="h2" d="M0 280 C 300 230, 520 270, 760 250 S 1180 210, 1440 250 L1440 360 L0 360Z"/>
+  </svg>
+
+  <!-- floating overlay widget -->
+  <div id="ov" data-c="tr" aria-label="System overlay">
+    <div class="ov-pop">
+      <div class="ov-clip" id="ovClip">
+        <div class="ov-full" id="ovFull">
+          <div class="ov-rings" id="ovRings"></div>
+          <div class="ov-list" id="ovList"></div>
+          <div class="ov-grid" id="ovGrid"></div>
+        </div>
+        <div class="ov-mini" id="ovMini"></div>
+        <div class="ov-hud" id="ovHud">Opacity 90%</div>
+      </div>
+      <button class="ov-badge" id="ovBadge" title="Miniature mode" aria-label="Toggle miniature mode"></button>
+      <div class="ov-grip" id="ovGrip" title="Drag to resize"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M9 1 C9 5.5 5.5 9 1 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></div>
+    </div>
+  </div>
+
+  <!-- menu (Control-Center sheet) -->
+  <div id="menu" role="dialog" aria-label="SpeedMeter">
+    <div class="sheet">
+      <div class="pages"><div class="track" id="track">
+        <section class="page" id="pgOverview">
+          <div class="card stag" style="--i:0">
+            <div class="row-h"><span class="lbl">Network</span><span class="live"></span><span class="sp"></span>
+              <span class="peak" id="peak"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M5 0.5l1.3 2.9 3.2.3-2.4 2.1.7 3.1L5 7.3 2.2 8.9l.7-3.1L.5 3.7l3.2-.3z" fill="currentColor"/></svg>Fastest today <b class="mono" id="peakV">—</b></span></div>
+            <div class="net-big">
+              <div class="nb"><div class="nb-l"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M5 1v8M1.5 5.5 5 9l3.5-3.5" fill="none" stroke="var(--down)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Download</div>
+                <div class="big"><span class="n mono" id="mDownN">0</span><span class="u" id="mDownU">MB/s</span></div></div>
+              <div class="nb"><div class="nb-l"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M5 9V1M1.5 4.5 5 1l3.5 3.5" fill="none" stroke="var(--up)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Upload</div>
+                <div class="big"><span class="n mono" id="mUpN">0</span><span class="u" id="mUpU">KB/s</span></div></div>
+            </div>
+            <svg class="spark" id="spark" viewBox="0 0 334 48" preserveAspectRatio="none" aria-hidden="true">
+              <defs><linearGradient id="gDown" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--down);stop-opacity:.32"/><stop offset="1" style="stop-color:var(--down);stop-opacity:0"/></linearGradient></defs>
+              <path id="spA" fill="url(#gDown)"/>
+              <path id="spD" fill="none" style="stroke:var(--down)" stroke-width="2" stroke-linejoin="round"/>
+              <path id="spU" fill="none" style="stroke:var(--up)" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="3 3"/>
+            </svg>
+            <div class="hair"></div>
+            <div class="today"><span class="lbl">Today</span>
+              <span class="ar"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M5 1v8M1.5 5.5 5 9l3.5-3.5" fill="none" stroke="var(--down)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="mono" id="tDown">0</b></span>
+              <span class="ar"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M5 9V1M1.5 4.5 5 1l3.5 3.5" fill="none" stroke="var(--up)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="mono" id="tUp">0</b></span>
+              <span class="sp"></span><span class="t2">Resets at midnight</span></div>
+          </div>
+
+          <div class="card sys stag" style="--i:1" id="sysCard"></div>
+
+          <div class="qt stag" style="--i:2">
+            <button class="qbtn" data-k="stats"><span class="qc"><svg width="20" height="20" viewBox="0 0 20 20"><path d="M4 16V9M10 16V4M16 16v-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></span><span class="ql">Bar stats</span></button>
+            <button class="qbtn" data-k="overlay"><span class="qc"><svg width="20" height="20" viewBox="0 0 20 20"><rect x="3" y="5" width="14" height="10" rx="3.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="7.5" cy="10" r="1.6" fill="currentColor"/></svg></span><span class="ql">Overlay</span></button>
+            <button class="qbtn" data-k="mini"><span class="qc"><svg width="20" height="20" viewBox="0 0 20 20"><circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="10" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/></svg></span><span class="ql">Miniature</span></button>
+          </div>
+        </section>
+
+        <section class="page" id="pgSettings">
+          <div class="card grp">
+            <div class="trow" data-k="stats" role="switch" tabindex="0"><div class="st"><div class="t1">Show CPU, GPU, RAM and disk</div><div class="t2">In the bar and the overlay</div></div><span class="sw"></span></div>
+            <div class="collapse" id="cStats">
+              <div class="ind">
+                <div class="trow sep" data-k="temps" role="switch" tabindex="0"><div class="st"><div class="t1">Temperatures</div><div class="t2">CPU and NVIDIA GPU in °C</div></div><span class="sw"></span></div>
+                <div class="trow sep" data-k="bars" role="switch" tabindex="0"><div class="st"><div class="t1">Usage rings</div><div class="t2">0–100 % rings next to each value</div></div><span class="sw"></span></div>
+                <div class="trow sep" data-k="overlay" role="switch" tabindex="0"><div class="st"><div class="t1">Floating overlay</div><div class="t2">A widget you can place anywhere</div></div><span class="sw"></span></div>
+                <div class="collapse" id="cOverlay">
+                  <div class="ind">
+                    <div class="trow sep" data-k="mini" role="switch" tabindex="0"><div class="st"><div class="t1">Miniature mode</div><div class="t2">Shrinks to a ring, hover to expand</div></div><span class="sw"></span></div>
+                    <div class="oprow sep">
+                      <span class="t1">Opacity</span>
+                      <div class="fslider" id="opSlider" role="slider" tabindex="0" aria-label="Overlay opacity" aria-valuemin="20" aria-valuemax="100">
+                        <div class="fill" id="opFill"></div>
+                        <svg class="ico" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 2a6 6 0 0 1 0 12z" fill="currentColor"/></svg>
+                      </div>
+                      <span class="fv mono" id="opV">90%</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="sh"><span class="lbl">Display</span></div>
+          <div class="card" style="padding:0">
+            <div class="sub"><span class="t1">Speed unit</span>
+              <div class="seg units" id="segUnit"><span class="thumb"></span>
+                <button data-v="autoB">Auto B/s</button><button data-v="autob">Auto bit/s</button><button data-v="Kbps">Kbps</button>
+                <button data-v="Mbps">Mbps</button><button data-v="KB/s">KB/s</button><button data-v="MB/s">MB/s</button></div></div>
+            <div class="sub"><div class="row-h"><span class="t1">Refresh rate</span><span class="sp"></span><span class="t2">seconds</span></div>
+              <div class="seg rates" id="segRate"><span class="thumb"></span>
+                <button data-v="0.25" class="mono">0.25</button><button data-v="0.5" class="mono">0.5</button><button data-v="1" class="mono">1</button><button data-v="2" class="mono">2</button>
+                <button data-v="5" class="mono">5</button><button data-v="10" class="mono">10</button><button data-v="custom" aria-label="Custom" title="Custom"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M2 4.5h7M13 4.5h1M2 11.5h1M7 11.5h7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="11" cy="4.5" r="2" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="5" cy="11.5" r="2" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button></div>
+              <div class="collapse" id="cCustom"><div class="stepper"><button data-d="-1" aria-label="Slower">−</button><span class="mono" id="custV">1.50 s</span><button data-d="1" aria-label="Faster">+</button></div></div>
+            </div>
+            <div class="sub inline"><span class="t1">Position in the bar</span><span class="sp"></span>
+              <div class="seg posseg" id="segPos"><span class="thumb"></span>
+                <button data-v="left">Left</button><button data-v="center">Center</button><button data-v="right">Right</button></div></div>
+          </div>
+        </section>
+      </div></div>
+      <div class="seg tabbar" id="segTab"><span class="thumb"></span><button data-v="overview">Overview</button><button data-v="settings">Settings</button></div>
+    </div>
+  </div>
+
+  <!-- taskbar -->
+  <div id="taskbar">
+    <div class="tb-left">
+      <button class="tb-btn" aria-label="Start"><svg width="24" height="24" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="6" fill="#15a6f0"/><path d="M7 8h10l-7 8h7" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button class="tb-btn tb-app run" aria-label="Files"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="#f2b84b"/><path d="M3 10h18v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="#f7cc6e"/></svg></button>
+      <button class="tb-btn tb-app run" aria-label="Browser"><svg width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="#ff7139"/><circle cx="12" cy="12" r="5" fill="#ffd25a"/><circle cx="12" cy="12" r="2.5" fill="#7542e5"/></svg></button>
+      <button class="tb-btn tb-app" aria-label="Terminal"><svg width="24" height="24" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="3.5" fill="#2b2f38" stroke="#4a505c"/><path d="M7 9.5l3 2.5-3 2.5M12 15h5" fill="none" stroke="#7ee39a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button class="tb-btn tb-app run" aria-label="Code"><svg width="24" height="24" viewBox="0 0 24 24"><rect x="2.5" y="2.5" width="19" height="19" rx="5" fill="#2f80ed"/><path d="M9.5 8.5 6 12l3.5 3.5M14.5 8.5 18 12l-3.5 3.5" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button class="tb-btn tb-app" aria-label="Settings"><svg width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5" fill="#8a94a6"/><circle cx="12" cy="12" r="5" fill="none" stroke="#fff" stroke-width="2"/><circle cx="12" cy="12" r="1.8" fill="#fff"/></svg></button>
+      <div class="slot" id="slotLeft"></div>
+    </div>
+    <div class="tb-center slot" id="slotCenter"></div>
+    <div class="tb-right">
+      <div class="slot" id="slotRight">
+        <div id="pill" role="button" tabindex="0" aria-label="SpeedMeter" aria-haspopup="dialog">
+          <div class="spd">
+            <div class="spd-row"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M5 1v8M1.5 5.5 5 9l3.5-3.5" fill="none" stroke="var(--down)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="spd-n mono" id="pDownN">0</span><span class="spd-u" id="pDownU">KB/s</span></div>
+            <div class="spd-row"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M5 9V1M1.5 4.5 5 1l3.5 3.5" fill="none" stroke="var(--up)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="spd-n mono" id="pUpN">0</span><span class="spd-u" id="pUpU">KB/s</span></div>
+          </div>
+          <div class="chips" id="chips"></div>
+        </div>
+      </div>
+      <div class="tray" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 16 16"><path d="M1.5 6a9.5 9.5 0 0 1 13 0M3.8 8.6a6.2 6.2 0 0 1 8.4 0M6 11.1a3 3 0 0 1 4 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="13.4" r="1.1" fill="currentColor"/></svg>
+        <svg width="16" height="16" viewBox="0 0 16 16"><path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="currentColor"/><path d="M10.5 5.5a3.5 3.5 0 0 1 0 5M12.5 3.5a6.3 6.3 0 0 1 0 9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <svg width="22" height="16" viewBox="0 0 22 16"><rect x="1" y="3.5" width="17" height="9" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="3" y="5.5" width="10" height="5" rx="1" fill="currentColor"/><path d="M19.5 6.5v3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      </div>
+      <div class="clock"><span class="mono" id="clkT">14:32</span><span id="clkD">Tue 24 Nov</span></div>
+    </div>
+  </div>
+</div>
+</div>
+
+<!-- concept card -->
+<aside id="card" aria-label="Concept card">
+  <header><h1>Halo <span>· concept C</span></h1>
+    <button class="cmin" id="cardMin" aria-label="Collapse card"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M3 7.5 6 4.5l3 3" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></header>
+  <div class="cbody">
+    <div class="ctl" id="ctl">
+      <button data-a="menu">Menu</button><button data-a="overlay">Overlay</button><button data-a="mini">Mini</button><button data-a="stats">Stats</button><button data-a="theme">Light</button>
+    </div>
+    <div><h2>Skill</h2><div>Mobile App UI/UX Design (ceorkm)</div></div>
+    <div><h2>Direction</h2><ul>
+      <li>Overlay = a <b>home-screen widget</b>: Apple-Watch concentric rings, one hue per resource, big mono numbers.</li>
+      <li>Miniature = a 46 px <b>ring complication</b> that blooms into the widget on hover, pinned to its corner.</li>
+      <li>Menu = a <b>Control-Center sheet</b>: hero card, grouped list, round quick toggles, fat slider; tabs sit at the bottom, in the <b>cursor zone</b> next to the bar.</li>
+      <li>4 sizes (11/13/20/32), 2 weights, 8-pt grid, 60/30/10 colour, red only for heat.</li></ul></div>
+    <div><h2>Motion</h2><ul>
+      <li><b>Sheet</b> 320 <code>outQuint</code> .94→1 · close 160 <code>inQuad</code> · cards +30 ms stagger</li>
+      <li><b>Tabs</b> 300 <code>outQuart</code> · <b>press</b> 80 → .96, back 220 <code>outBack</code></li>
+      <li><b>Switch</b> 260 <code>outBack(1.56)</code>, thumb stretches 20→24 px held</li>
+      <li><b>Rings</b> 600 <code>outCubic</code> · <b>numbers</b> count 400 <code>outQuad</code>, bar snaps</li>
+      <li><b>Widget</b> in 260 <code>outBack</code> .92→1 · out 160 <code>inQuad</code></li>
+      <li><b>Mini⇄full</b> 280 <code>outQuart</code> x/y/w/h + 140 fade · hover 80 ms in / 240 ms out</li>
+      <li><b>Speed record</b> chip pop 420 <code>outBack</code> · reduced motion: 120 ms fades only</li></ul></div>
+    <div><h2>Try</h2><ul>
+      <li>Hover the widget → blue corner badge → ring complication → hover it.</li>
+      <li>Drag the widget; drag its bottom-right corner; scroll on it for opacity.</li>
+      <li>Click the bar pill → Settings: switches, slider, move the pill.</li></ul></div>
+  </div>
+</aside>
+
+<script>
+(() => {
+'use strict';
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const W = 1440, H = 900, BAR = 48, DESK_H = H - BAR, EDGE = 8, MINI = 46;
+const scene = $('#scene');
+const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+
+/* ---------------- state ---------------- */
+const S = { theme:'dark', menu:false, page:'overview', stats:true, temps:true, bars:true, overlay:true, mini:false,
+            opacity:90, unit:'autoB', rate:'1', custom:1.5, pos:'right' };
+const OV = { ax: W - 32, ay: 32, c:'tr', w: 320, exp:false, hov:false };
+
+/* ---------------- fake data (seeded random walks) ---------------- */
+let seed = 20261124;
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+  t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const MB = 1024 * 1024, GB = 1024 * MB;
+const D = { down: 12.4*MB, up: 820*1024, cpu: 42, cpuT: 68, nv: 34, nvT: 54, nvSleep:false, igpu: 18, ram: 44, disk: 12,
+            free: 60.8*GB, total: 456.9*GB, ramTotal: 31.0*GB, tDown: 4.21*GB, tUp: 0.61*GB, peak: 31.4*MB, hist: [] };
+const net = { mode:'burst', left: 4, tD: 14*MB, tU: 700*1024 };
+let cpuTarget = 40, diskT = 10, forceHot = false, forceSleep = false;
+
+function step(dt) {
+  if (--net.left <= 0) {
+    net.mode = net.mode === 'idle' ? 'burst' : (rnd() < .55 ? 'idle' : 'burst');
+    net.left = net.mode === 'burst' ? 3 + (rnd()*8|0) : 2 + (rnd()*7|0);
+    net.tD = net.mode === 'burst' ? (4 + rnd()*36) * MB : rnd() * 160 * 1024;
+    net.tU = net.mode === 'burst' ? (rnd() < .3 ? (1 + rnd()*7) * MB : (40 + rnd()*700) * 1024) : rnd() * 60 * 1024;
+  }
+  D.down = clamp(D.down + (net.tD - D.down) * .5 + (rnd() - .5) * net.tD * .18, 0, 40*MB);
+  D.up = clamp(D.up + (net.tU - D.up) * .5 + (rnd() - .5) * net.tU * .2, 0, 12*MB);
+  if (rnd() < .18) cpuTarget = 5 + rnd() * 55; if (rnd() < .05) cpuTarget = 85 + rnd() * 15;
+  D.cpu = clamp(D.cpu + (cpuTarget - D.cpu) * .45 + (rnd() - .5) * 8, 5, 100);
+  D.cpuT = clamp(D.cpuT + ((45 + D.cpu * .52) - D.cpuT) * .35 + (rnd() - .5) * 1.5, 45, 97);
+  if (forceHot) { D.cpu = 96; D.cpuT = 94; }
+  if (D.nvSleep) { if (rnd() < .1) D.nvSleep = false; }
+  else if (D.nv < 12 && rnd() < .08) D.nvSleep = true;
+  if (forceSleep) D.nvSleep = true;
+  if (D.nvSleep) { D.nv = 0; D.nvT = clamp(D.nvT - 2, 38, 80); }
+  else { D.nv = clamp(D.nv + (rnd() - .5) * 22, 0, 100); D.nvT = clamp(D.nvT + ((38 + D.nv * .42) - D.nvT) * .3, 38, 80); }
+  D.igpu = clamp(D.igpu + (rnd() - .5) * 12, 2, 70);
+  D.ram = clamp(D.ram + (rnd() - .5) * 1.4, 40, 60);
+  if (rnd() < .15) diskT = 40 + rnd() * 60; else diskT *= .5;
+  D.disk = clamp(D.disk + (diskT - D.disk) * .6, 0, 100);
+  D.free = clamp(D.free - D.disk * 2000 * dt, 40*GB, 80*GB);
+  D.tDown += D.down * dt; D.tUp += D.up * dt;
+  D.hist.push([D.down, D.up]); if (D.hist.length > 48) D.hist.shift();
+  let record = false;
+  if (D.down > D.peak) { D.peak = D.down; record = true; }
+  return record;
+}
+for (let i = 0; i < 48; i++) step(1);
+D.peak = Math.max(D.peak, 31.4*MB);
+
+/* ---------------- formatting ---------------- */
+const nfix = v => v < 10 ? v.toFixed(1) : v < 100 ? v.toFixed(1) : String(Math.round(v));
+const UNIT_W = { autoB:4, autob:4, Kbps:6, Mbps:4, 'KB/s':5, 'MB/s':4 };
+function spd(bps) {
+  switch (S.unit) {
+    case 'autoB': { let v = bps/1024; if (v < 999.5) return [nfix(v), 'KB/s']; v /= 1024; if (v < 999.5) return [nfix(v), 'MB/s']; return [nfix(v/1024), 'GB/s']; }
+    case 'autob': { let v = bps*8/1000; if (v < 999.5) return [nfix(v), 'Kbps']; v /= 1000; if (v < 999.5) return [nfix(v), 'Mbps']; return [nfix(v/1000), 'Gbps']; }
+    case 'Kbps': { const v = bps*8/1000; return [v < 100 ? v.toFixed(1) : String(Math.round(v)), 'Kbps']; }
+    case 'Mbps': { const v = bps*8/1e6; return [v < 10 ? v.toFixed(2) : nfix(v), 'Mbps']; }
+    case 'KB/s': { const v = bps/1024; return [v < 100 ? v.toFixed(1) : String(Math.round(v)), 'KB/s']; }
+    case 'MB/s': { const v = bps/MB; return [v < 10 ? v.toFixed(2) : nfix(v), 'MB/s']; }
+  }
+}
+const bytes = b => b >= GB ? (b/GB).toFixed(2) + ' GB' : Math.round(b/MB) + ' MB';
+const gb1 = b => (b/GB).toFixed(1);
+const pct = v => Math.round(v) + '%';
+const deg = v => Math.round(v) + '°';
+
+/* ---------------- number tweens (menu + overlay only; the bar snaps) ---------------- */
+const tw = new Map();
+function tween(key, to, set) {
+  const s = tw.get(key) || { cur: to, raf: 0 };
+  tw.set(key, s); cancelAnimationFrame(s.raf);
+  const from = s.cur, dur = Math.min(400, interval() * 800);
+  if (reduce.matches || from === to || dur < 60 || document.hidden) { s.cur = to; set(to); return; }
+  let t0 = 0;
+  const f = now => { if (!t0) t0 = now; const p = clamp((now - t0) / dur, 0, 1), e = 1 - (1 - p) * (1 - p);
+    s.cur = from + (to - from) * e; set(s.cur); if (p < 1) s.raf = requestAnimationFrame(f); };
+  s.raf = requestAnimationFrame(f);
+}
+function snapTweens() { tw.clear(); }
+
+/* ---------------- ring builders ---------------- */
+function ring(size, stroke, color, id) {
+  const r = (size - stroke) / 2, c = size / 2;
+  return `<svg class="ring" ${id ? `id="${id}"` : ''} width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" style="--c:var(--${color})">
+    <circle class="trk" cx="${c}" cy="${c}" r="${r}" stroke-width="${stroke}"/>
+    <circle class="arc" cx="${c}" cy="${c}" r="${r}" stroke-width="${stroke}" pathLength="100" stroke-dasharray="100 100" stroke-dashoffset="100"/></svg>`;
+}
+function rings(size, stroke, gap, id) {
+  const keys = ['cpu','gpu','ram','disk']; const c = size / 2;
+  let out = `<svg class="ring" id="${id}" viewBox="0 0 ${size} ${size}">`;
+  keys.forEach((k, i) => { const r = c - stroke/2 - i*(stroke + gap);
+    out += `<g data-k="${k}" style="--c:var(--${k})"><circle class="trk" cx="${c}" cy="${c}" r="${r}" stroke-width="${stroke}"/>
+      <circle class="arc" cx="${c}" cy="${c}" r="${r}" stroke-width="${stroke}" pathLength="100" stroke-dasharray="100 100" stroke-dashoffset="100"/></g>`; });
+  return out + '</svg>';
+}
+const setArc = (el, p) => { if (!el) return; const a = el.querySelector('.arc'); a.style.strokeDashoffset = 100 - clamp(p, 0, 100);
+  a.style.strokeOpacity = p < .5 ? 0 : 1; };
+
+/* ---------------- build taskbar chips ---------------- */
+const CHIPS = [['cpu','CPU',1],['gpu','GPU',1],['ram','RAM',0],['disk','DISK',0]];
+$('#chips').innerHTML = CHIPS.map(([k, l, t]) => `<div class="chip" id="ch-${k}">${ring(24, 3, k, 'chr-' + k)}
+  <div class="chip-s"><span class="chip-l">${l}</span><span class="chip-v mono"><span class="v" id="chv-${k}">0%</span>${t ? `<span class="t" id="cht-${k}">0°</span>` : ''}</span></div></div>`).join('');
+
+/* ---------------- build menu system list ---------------- */
+const SYS = [
+  ['cpu','CPU','Intel Core i9 · '],
+  ['ram','Memory',''],
+  ['disk','Disk activity',''],
+  ['gpu','NVIDIA GeForce RTX 4070 Laptop GPU',''],
+  ['igpu','Intel GPU','Active time'],
+];
+$('#sysCard').innerHTML = SYS.map(([k, t, d]) => `<div class="srow">${ring(32, 4, k === 'igpu' ? 'gpu' : k, 'mr-' + k)}
+  <div class="st"><div class="t1">${t}</div><div class="t2" id="md-${k}">${d}</div></div><div class="sv mono" id="mv-${k}">0%</div></div>`).join('');
+
+/* ---------------- build overlay ---------------- */
+const OVK = [['cpu','CPU',1],['gpu','GPU',1],['ram','RAM',0],['disk','DISK',0]];
+$('#ovRings').innerHTML = rings(128, 12, 3, 'ovR');
+$('#ovList').innerHTML = OVK.map(([k, l, t]) => `<div class="ov-row" style="--c:var(--${k})"><span class="ov-dot"></span><span class="ov-lab">${l}</span>
+  <span class="ov-val mono" id="ol-${k}">0%</span><span class="ov-tmp mono" id="olt-${k}">${t ? '0°' : ''}</span></div>`).join('');
+$('#ovGrid').innerHTML = OVK.map(([k, l, t]) => `<div class="ov-cell" style="--c:var(--${k})"><span class="ov-lab"><span class="ov-dot"></span>${l}</span>
+  <span class="bigv"><span class="ov-val mono" id="og-${k}">0%</span>${t ? `<span class="ov-tmp mono" id="ogt-${k}">0°</span>` : ''}</span></div>`).join('');
+const miniSvg = rings(46, 4, 1.5, 'miR');
+function buildMini() { $('#ovMini').innerHTML = S.bars ? `<div style="width:38px;height:38px">${miniSvg.replace('class="ring"', 'class="ring" style="width:38px;height:38px"')}</div>`
+  : `<div class="mini-cpu"><b id="miCpu">0</b><span>CPU</span></div>`; }
+
+/* ---------------- render ---------------- */
+let firstMenu = true;
+function renderBar() {
+  const [dn, du] = spd(D.down), [un, uu] = spd(D.up);
+  $('#pDownN').textContent = dn; $('#pDownU').textContent = du;
+  $('#pUpN').textContent = un; $('#pUpU').textContent = uu;
+  const vals = { cpu: D.cpu, gpu: D.nv, ram: D.ram, disk: D.disk };
+  for (const [k] of CHIPS) {
+    const sleep = k === 'gpu' && D.nvSleep;
+    $('#chr-' + k).classList.toggle('asleep', sleep);
+    setArc($('#chr-' + k), vals[k]);
+    $('#chv-' + k).textContent = sleep ? 'Zzz' : pct(vals[k]);
+  }
+  const ct = $('#cht-cpu'); ct.textContent = deg(D.cpuT); ct.classList.toggle('hot', D.cpuT >= 90);
+  $('#cht-gpu').textContent = D.nvSleep ? '' : deg(D.nvT);
+}
+function renderMenu() {
+  if (!S.menu) return;
+  const setSpd = (nId, uId) => v => { const [n, u] = spd(v); $(nId).textContent = n; $(uId).textContent = u; };
+  tween('mDown', D.down, setSpd('#mDownN', '#mDownU'));
+  tween('mUp', D.up, setSpd('#mUpN', '#mUpU'));
+  $('#peakV').textContent = spd(D.peak).join(' ');
+  $('#tDown').textContent = bytes(D.tDown); $('#tUp').textContent = bytes(D.tUp);
+  // sparkline
+  const h = D.hist, max = Math.max(1*MB, ...h.map(p => Math.max(p[0], p[1]))) * 1.1, w = 334, n = h.length - 1;
+  const pts = i => h.map((p, j) => `${(j / n * w).toFixed(1)},${(46 - p[i] / max * 44).toFixed(1)}`);
+  const d = pts(0), u = pts(1);
+  $('#spD').setAttribute('d', 'M' + d.join(' L'));
+  $('#spA').setAttribute('d', 'M' + d.join(' L') + ` L${w},48 L0,48 Z`);
+  $('#spU').setAttribute('d', 'M' + u.join(' L'));
+  // system list
+  const set = (k, v, detail) => { setArc($('#mr-' + k), v); tween('mv-' + k, v, x => $('#mv-' + k).textContent = pct(x)); if (detail != null) $('#md-' + k).innerHTML = detail; };
+  set('cpu', D.cpu, `Intel Core i9 · <span class="${D.cpuT >= 90 ? 'hot' : ''}">${Math.round(D.cpuT)} °C</span>`);
+  set('ram', D.ram, `${gb1(D.ram / 100 * D.ramTotal)} GB of ${gb1(D.ramTotal)} GB`);
+  set('disk', D.disk, `${gb1(D.free)} GB free of ${gb1(D.total)} GB`);
+  set('igpu', D.igpu, null);
+  const gv = $('#mv-gpu'), gr = $('#mr-gpu');
+  gr.classList.toggle('asleep', D.nvSleep);
+  if (D.nvSleep) { tw.delete('mv-gpu'); gv.textContent = 'Asleep'; gv.classList.add('dim'); setArc(gr, 0); $('#md-gpu').textContent = 'Powered down to save battery'; }
+  else { gv.classList.remove('dim'); set('gpu', D.nv, `${Math.round(D.nvT)} °C`); }
+}
+function renderOverlay() {
+  if (!visibleOverlay()) return;
+  const vals = { cpu: D.cpu, gpu: D.nv, ram: D.ram, disk: D.disk };
+  $$('#ovR g').forEach(g => { const k = g.dataset.k; g.classList.toggle('asleep', k === 'gpu' && D.nvSleep); setArc(g, vals[k]); });
+  $$('#miR g').forEach(g => { const k = g.dataset.k; g.classList.toggle('asleep', k === 'gpu' && D.nvSleep); setArc(g, vals[k]); });
+  for (const [k, , t] of OVK) {
+    for (const pre of ['ol', 'og']) {
+      const el = $(`#${pre}-${k}`); const sleep = k === 'gpu' && D.nvSleep;
+      el.classList.toggle('slp', sleep);
+      if (sleep) { tw.delete(pre + k); el.textContent = 'Asleep'; }
+      else tween(pre + k, vals[k], x => el.textContent = pct(x));
+      if (t) { const te = $(`#${pre}t-${k}`); const tv = k === 'cpu' ? D.cpuT : D.nvT;
+        te.textContent = sleep ? '' : deg(tv); te.classList.toggle('hot', k === 'cpu' && tv >= 90); }
+    }
+  }
+  const mc = $('#miCpu'); if (mc) mc.textContent = Math.round(D.cpu);
+}
+function renderAll() { renderBar(); renderMenu(); renderOverlay(); }
+
+/* ---------------- tick loop ---------------- */
+const interval = () => (S.rate === 'custom' ? S.custom : +S.rate);
+let timer = 0;
+function tick() {
+  const rec = step(interval());
+  renderAll();
+  if (rec && S.menu) { const p = $('#peak'); p.classList.remove('pop'); void p.offsetWidth; p.classList.add('pop'); }
+  timer = setTimeout(tick, interval() * 1000);
+}
+function restartTimer() {
+  clearTimeout(timer);
+  scene.style.setProperty('--data-dur', Math.round(Math.min(600, interval() * 800)) + 'ms');
+  timer = setTimeout(tick, interval() * 1000);
+}
+
+/* ---------------- clock ---------------- */
+function clock() { const d = new Date();
+  $('#clkT').textContent = d.toTimeString().slice(0, 5);
+  $('#clkD').textContent = d.toLocaleDateString('en-GB', { weekday:'short', day:'numeric', month:'short' }); }
+clock(); setInterval(clock, 15000);
+
+/* ---------------- scene scaling ---------------- */
+let scale = 1;
+function fit() { scale = Math.min(innerWidth / W, innerHeight / H);
+  scene.style.transform = `scale(${scale}) translate(-50%,-50%)`; scene.style.transformOrigin = '0 0';
+  const top = (innerHeight - H * scale) / 2;
+  $('#card .cbody').style.maxHeight = Math.max(120, top + DESK_H * scale - 16 - 72) + 'px';
+  placeMenu(); }
+addEventListener('resize', fit);
+const toScene = e => { const r = scene.getBoundingClientRect(); return { x: (e.clientX - r.left) / scale, y: (e.clientY - r.top) / scale }; };
+const rectIn = el => { const r = el.getBoundingClientRect(), s = scene.getBoundingClientRect();
+  return { x: (r.left - s.left) / scale, y: (r.top - s.top) / scale, w: r.width / scale, h: r.height / scale }; };
+
+/* ---------------- segmented controls ---------------- */
+const segs = {};
+function seg(id, onPick) {
+  const el = $('#' + id), th = el.querySelector('.thumb');
+  const api = { set(v) { let b = null;
+      el.querySelectorAll('button[data-v]').forEach(x => { const on = x.dataset.v === String(v); x.classList.toggle('sel', on); x.setAttribute('aria-pressed', on); if (on) b = x; });
+      if (b) { th.style.transform = `translate(${b.offsetLeft}px,${b.offsetTop}px)`; th.style.width = b.offsetWidth + 'px'; th.style.height = b.offsetHeight + 'px'; } } };
+  el.addEventListener('click', e => { const b = e.target.closest('button[data-v]'); if (b) onPick(b.dataset.v); });
+  segs[id] = api; return api;
+}
+
+/* ---------------- collapsibles (height ease → Clutter height ease) ---------------- */
+function collapse(el, open, instant) {
+  const cur = el.classList.contains('closed') ? 'closed' : 'open';
+  if (!instant && cur === (open ? 'open' : 'closed') && el.dataset.init) return;
+  el.dataset.init = 1;
+  if (instant) { el.style.transition = 'none'; el.style.height = open ? 'auto' : '0px'; el.classList.toggle('closed', !open); void el.offsetHeight; el.style.transition = ''; return; }
+  const h = el.scrollHeight;
+  if (open) { el.style.height = el.offsetHeight + 'px'; void el.offsetHeight; el.classList.remove('closed'); el.style.height = h + 'px';
+    const done = e => { if (e.target === el && e.propertyName === 'height') { if (!el.classList.contains('closed')) el.style.height = 'auto'; el.removeEventListener('transitionend', done); } };
+    el.addEventListener('transitionend', done); }
+  else { el.style.height = el.offsetHeight + 'px'; void el.offsetHeight; el.classList.add('closed'); el.style.height = '0px'; }
+}
+
+/* ---------------- apply settings ---------------- */
+function apply(instant) {
+  scene.dataset.theme = S.theme;
+  const pill = $('#pill');
+  $('#chips').classList.toggle('off', !S.stats);
+  pill.classList.toggle('norings', !S.bars); pill.classList.toggle('notemps', !S.temps);
+  pill.classList.toggle('active', S.menu);
+  $$('.spd-n').forEach(e => e.style.minWidth = UNIT_W[S.unit] + 'ch');
+  // switches
+  $$('.trow[data-k]').forEach(r => { const on = !!S[r.dataset.k]; r.classList.toggle('on', on); r.setAttribute('aria-checked', on); });
+  collapse($('#cStats'), S.stats, instant); collapse($('#cOverlay'), S.overlay, instant); collapse($('#cCustom'), S.rate === 'custom', instant);
+  // quick toggles
+  $$('.qbtn').forEach(b => { const k = b.dataset.k; b.classList.toggle('on', !!S[k] && !(k !== 'stats' && !S.stats) && !(k === 'mini' && !S.overlay));
+    b.classList.toggle('dis', (k !== 'stats' && !S.stats) || (k === 'mini' && !S.overlay)); b.setAttribute('aria-pressed', b.classList.contains('on')); });
+  // segs
+  segs.segUnit.set(S.unit); segs.segRate.set(S.rate); segs.segPos.set(S.pos); segs.segTab.set(S.page);
+  $('#track').classList.toggle('s', S.page === 'settings');
+  $('#custV').textContent = S.custom.toFixed(2) + ' s';
+  // slider
+  const f = (S.opacity - 20) / 80, sl = $('#opSlider');
+  $('#opFill').style.width = `calc(32px + (100% - 32px) * ${f})`;
+  $('#opV').textContent = S.opacity + '%'; sl.setAttribute('aria-valuenow', S.opacity);
+  // menu
+  $('#menu').classList.toggle('open', S.menu);
+  // overlay
+  const ov = $('#ov');
+  ov.classList.toggle('show', visibleOverlay());
+  ov.classList.toggle('mini', S.mini); ov.classList.toggle('norings', !S.bars); ov.classList.toggle('notemps', !S.temps);
+  if (!!$('#miCpu') === S.bars || !$('#ovMini').innerHTML) buildMini();
+  layoutOverlay();
+  // card controls
+  const ctl = { menu: S.menu, overlay: visibleOverlay(), mini: S.mini && visibleOverlay(), stats: S.stats, theme: S.theme === 'light' };
+  $$('#ctl button').forEach(b => b.classList.toggle('on', !!ctl[b.dataset.a]));
+}
+const visibleOverlay = () => S.stats && S.overlay;
+
+/* ---------------- taskbar position (FLIP slide) ---------------- */
+function movePill(pos, animate) {
+  const pill = $('#pill'), before = pill.getBoundingClientRect().left;
+  ({ left: $('#slotLeft'), center: $('#slotCenter'), right: $('#slotRight') })[pos].appendChild(pill);
+  if (animate && !reduce.matches) { const dx = (before - pill.getBoundingClientRect().left) / scale;
+    pill.style.transition = 'none'; pill.style.transform = `translateX(${dx}px)`; void pill.offsetWidth;
+    pill.style.transition = 'transform 360ms var(--ease-out-quart), background-color 140ms ease'; pill.style.transform = '';
+    setTimeout(() => { pill.style.transition = ''; }, 380); }
+  placeMenu();
+}
+
+/* ---------------- menu ---------------- */
+function placeMenu() {
+  const m = $('#menu'), r = rectIn($('#pill')), cx = r.x + r.w / 2;
+  const left = clamp(cx - 200, EDGE, W - EDGE - 400);
+  m.style.left = left + 'px'; m.style.transformOrigin = `${cx - left}px 100%`;
+}
+function setMenu(open) {
+  if (open === S.menu) return;
+  S.menu = open;
+  if (open) { placeMenu(); snapTweens(); renderMenu(); }
+  const card = $('#card');
+  if (open && !card.classList.contains('min')) { const m = $('#menu'), r = card.getBoundingClientRect(), s0 = scene.getBoundingClientRect();
+    const mx = s0.left + parseFloat(m.style.left) * scale;
+    if (mx < r.right) { card.classList.add('min'); card.dataset.auto = 1; } }
+  else if (!open && card.dataset.auto) { card.classList.remove('min'); delete card.dataset.auto; }
+  apply();
+}
+$('#pill').addEventListener('click', () => setMenu(!S.menu));
+$('#pill').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setMenu(!S.menu); } });
+document.addEventListener('pointerdown', e => { if (S.menu && !e.target.closest('#menu, #pill, #card')) setMenu(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.menu) setMenu(false); });
+
+function toggleKey(k) {
+  S[k] = !S[k];
+  if (k === 'mini') { if (S.mini) enterMini(); else exitMini(); }
+  if (k === 'overlay' && S.overlay) OV.exp = false;
+  if (k === 'bars') buildMini();
+  apply(); renderOverlay(); renderBar();
+}
+$$('.trow[data-k]').forEach(r => {
+  r.addEventListener('click', () => toggleKey(r.dataset.k));
+  r.addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); toggleKey(r.dataset.k); } });
+});
+$$('.qbtn').forEach(b => b.addEventListener('click', () => toggleKey(b.dataset.k)));
+seg('segUnit', v => { S.unit = v; apply(); snapTweens(); renderAll(); });
+seg('segRate', v => { S.rate = v; apply(); restartTimer(); });
+seg('segPos', v => { S.pos = v; apply(); movePill(v, true); });
+seg('segTab', v => { S.page = v; apply(); });
+$$('.stepper button').forEach(b => b.addEventListener('click', () => {
+  const d = +b.dataset.d, c = S.custom; S.custom = clamp(Math.round((c + d * (c < 1 ? .25 : c < 5 ? .5 : 1)) * 100) / 100, .25, 30);
+  apply(); restartTimer(); }));
+
+/* opacity slider (fat Control-Center slider) */
+(() => {
+  const sl = $('#opSlider');
+  const setFrom = e => { const r = sl.getBoundingClientRect(); const f = clamp((e.clientX - r.left - 16) / (r.width - 32), 0, 1);
+    S.opacity = Math.round(20 + f * 80); apply(); };
+  sl.addEventListener('pointerdown', e => { try { sl.setPointerCapture(e.pointerId); } catch (_) {} setFrom(e);
+    const mv = ev => setFrom(ev), up = () => { sl.removeEventListener('pointermove', mv); sl.removeEventListener('pointerup', up); };
+    sl.addEventListener('pointermove', mv); sl.addEventListener('pointerup', up); });
+  sl.addEventListener('keydown', e => { const d = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5 }[e.key];
+    if (d) { e.preventDefault(); S.opacity = clamp(S.opacity + d, 20, 100); apply(); } });
+})();
+
+/* ---------------- overlay geometry ---------------- */
+const ovH = w => w / 2;
+function rectFor(full) {
+  const w = full ? OV.w : MINI, h = full ? ovH(OV.w) : MINI;
+  const x = OV.c[1] === 'r' ? OV.ax - w : OV.ax, y = OV.c[0] === 't' ? OV.ay : OV.ay - h;
+  return { x, y, w, h };
+}
+function anchorFrom(r, c) { OV.c = c; OV.ax = c[1] === 'r' ? r.x + r.w : r.x; OV.ay = c[0] === 't' ? r.y : r.y + r.h; }
+function fits(r) { return r.x >= EDGE && r.y >= EDGE && r.x + r.w <= W - EDGE && r.y + r.h <= DESK_H - EDGE; }
+function layoutOverlay() {
+  const ov = $('#ov'), full = !S.mini || OV.exp, r = rectFor(full);
+  ov.dataset.c = OV.c;
+  Object.assign(ov.style, { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px', fontSize: (16 * OV.w / 320) + 'px',
+    opacity: (OV.hov ? 1 : S.opacity / 100) });
+  const f = $('#ovFull'); f.style.width = OV.w + 'px'; f.style.height = ovH(OV.w) + 'px';
+  ov.classList.toggle('exp', OV.exp); ov.classList.toggle('hov', OV.hov);
+  $('#ovBadge').innerHTML = S.mini
+    ? '<svg width="12" height="12" viewBox="0 0 12 12"><path d="M7 1.5h3.5V5M5 10.5H1.5V7M10.5 1.5 7 5M1.5 10.5 5 7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+    : '<svg width="12" height="12" viewBox="0 0 12 12"><path d="M10.5 5H7V1.5M1.5 7H5v3.5M7 5l3.5-3.5M5 7l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  $('#ovBadge').title = S.mini ? 'Back to full widget' : 'Miniature mode';
+}
+/* pick the corner the full widget can bloom from without leaving the screen — decided once, never during hover */
+function chooseCorner(m) {
+  for (const c of ['tr', 'tl', 'br', 'bl']) {
+    const ax = c[1] === 'r' ? m.x + m.w : m.x, ay = c[0] === 't' ? m.y : m.y + m.h;
+    const w = OV.w, h = ovH(OV.w), r = { x: c[1] === 'r' ? ax - w : ax, y: c[0] === 't' ? ay : ay - h, w, h };
+    if (fits(r)) return c;
+  }
+  return 'tr';
+}
+function normalizeFull() { const r = rectFor(true); anchorFrom(r, 'tr'); }
+function enterMini() { normalizeFull(); OV.exp = false; const m = rectFor(false); anchorFrom(m, chooseCorner(m)); }
+function exitMini() { OV.exp = false; normalizeFull(); }
+
+(() => {
+  const ov = $('#ov'), clip = $('#ovClip');
+  let enterT = 0, leaveT = 0, suppress = false;
+  ov.addEventListener('pointerenter', () => {
+    clearTimeout(leaveT); OV.hov = true; layoutOverlay();
+    if (S.mini && !suppress) { clearTimeout(enterT); enterT = setTimeout(() => { OV.exp = true; layoutOverlay(); }, 80); }
+  });
+  ov.addEventListener('pointerleave', () => {
+    if (drag) return;
+    clearTimeout(enterT);
+    leaveT = setTimeout(() => { OV.hov = false; if (S.mini) OV.exp = false; suppress = false; layoutOverlay(); }, 240);
+  });
+  // badge → toggle miniature
+  $('#ovBadge').addEventListener('click', e => { e.stopPropagation(); toggleKey('mini'); if (!S.mini) { OV.hov = true; layoutOverlay(); } else { suppress = true; } });
+  // drag anywhere
+  let drag = null;
+  clip.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    const p = toScene(e); drag = { sx: p.x, sy: p.y, ax: OV.ax, ay: OV.ay, moved: false, id: e.pointerId };
+    try { clip.setPointerCapture(e.pointerId); } catch (_) {}
+  });
+  clip.addEventListener('pointermove', e => {
+    if (!drag) return; const p = toScene(e), dx = p.x - drag.sx, dy = p.y - drag.sy;
+    if (!drag.moved && Math.hypot(dx, dy) < 3) return;
+    if (!drag.moved) { drag.moved = true; ov.classList.add('drag');
+      if (S.mini) { clearTimeout(enterT); suppress = true; if (OV.exp) { OV.exp = false; } } }
+    OV.ax = drag.ax + dx; OV.ay = drag.ay + dy;
+    const r = rectFor(!S.mini || OV.exp);
+    const nx = clamp(r.x, EDGE, W - EDGE - r.w), ny = clamp(r.y, EDGE, DESK_H - EDGE - r.h);
+    OV.ax += nx - r.x; OV.ay += ny - r.y; layoutOverlay();
+  });
+  const end = () => {
+    if (!drag) return; const moved = drag.moved; drag = null; ov.classList.remove('drag');
+    if (moved && S.mini) { const m = rectFor(false); anchorFrom(m, chooseCorner(m)); layoutOverlay(); }
+    if (!ov.matches(':hover')) ov.dispatchEvent(new Event('pointerleave'));
+  };
+  clip.addEventListener('pointerup', end); clip.addEventListener('pointercancel', end);
+  // resize from bottom-right
+  const grip = $('#ovGrip'); let rs = null;
+  grip.addEventListener('pointerdown', e => { e.stopPropagation(); if (S.mini) return; try { grip.setPointerCapture(e.pointerId); } catch (_) {}
+    const p = toScene(e); rs = { sx: p.x, w: OV.w, r: rectFor(true) }; ov.classList.add('drag'); });
+  grip.addEventListener('pointermove', e => { if (!rs) return; const p = toScene(e);
+    const maxW = Math.min(W - EDGE - rs.r.x, (DESK_H - EDGE - rs.r.y) * 2);
+    OV.w = Math.round(clamp(rs.w + (p.x - rs.sx), 240, Math.min(576, maxW)));
+    anchorFrom({ x: rs.r.x, y: rs.r.y, w: OV.w, h: ovH(OV.w) }, 'tr'); layoutOverlay(); });
+  const rend = () => { if (!rs) return; rs = null; ov.classList.remove('drag'); };
+  grip.addEventListener('pointerup', rend); grip.addEventListener('pointercancel', rend);
+  // scroll → opacity HUD
+  let hudT = 0;
+  ov.addEventListener('wheel', e => { e.preventDefault(); S.opacity = clamp(S.opacity + (e.deltaY < 0 ? 5 : -5), 20, 100); apply();
+    const hud = $('#ovHud'); hud.textContent = 'Opacity ' + S.opacity + '%'; hud.classList.add('on');
+    clearTimeout(hudT); hudT = setTimeout(() => hud.classList.remove('on'), 900); }, { passive: false });
+})();
+
+/* ---------------- concept card ---------------- */
+$('#cardMin').addEventListener('click', () => { const c = $('#card'); c.classList.toggle('min'); delete c.dataset.auto; });
+$('#ctl').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
+  const a = b.dataset.a;
+  if (a === 'menu') setMenu(!S.menu);
+  else if (a === 'overlay') { if (!S.stats) { S.stats = true; S.overlay = true; apply(); renderAll(); } else toggleKey('overlay'); }
+  else if (a === 'mini') { if (!visibleOverlay()) { S.stats = true; S.overlay = true; } toggleKey('mini'); }
+  else if (a === 'stats') toggleKey('stats');
+  else if (a === 'theme') { S.theme = S.theme === 'dark' ? 'light' : 'dark'; b.textContent = S.theme === 'dark' ? 'Light' : 'Dark'; apply(); }
+});
+
+/* ---------------- hash states: #menu #overlay #mini #light #settings #nostats #hover #left #center #hot #asleep #norings #notemps #card-min ---------------- */
+function fromHash() {
+  const f = new Set(location.hash.slice(1).split(',').filter(Boolean));
+  document.body.classList.add('instant');
+  S.theme = f.has('light') ? 'light' : 'dark';
+  $('#ctl button[data-a="theme"]').textContent = S.theme === 'dark' ? 'Light' : 'Dark';
+  if (f.has('nostats')) S.stats = false;
+  if (f.has('norings')) S.bars = false;
+  if (f.has('notemps')) S.temps = false;
+  if (f.has('overlay') || f.has('mini')) { S.stats = true; S.overlay = true; }
+  if (f.has('settings')) S.page = 'settings';
+  S.pos = f.has('left') ? 'left' : f.has('center') ? 'center' : 'right';
+  forceHot = f.has('hot'); forceSleep = f.has('asleep');
+  if (forceHot || forceSleep) { step(1); }
+  if (f.has('mini') && !S.mini) { S.mini = true; enterMini(); } else if (!f.has('mini') && S.mini) { S.mini = false; exitMini(); }
+  if (f.has('hover') && S.mini) { OV.hov = true; OV.exp = true; }
+  if (f.has('card-min')) $('#card').classList.add('min');
+  movePill(S.pos, false);
+  buildMini(); placeMenu();
+  setMenu(f.has('menu')); apply(true); renderAll();
+  requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.remove('instant')));
+}
+addEventListener('hashchange', fromHash);
+fit(); fromHash(); restartTimer();
+})();
+</script>
+</body>
+</html>

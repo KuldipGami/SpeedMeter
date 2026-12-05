@@ -1,0 +1,1008 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trace</title>
+<!--
+  SpeedMeter concept D, "Trace"
+  Design discipline: unslop by Damir Sokolovsky (https://heydamir.design/unslop), CC BY 4.0
+-->
+<style>
+:root {
+  --ease: cubic-bezier(.22, 1, .36, 1); /* Clutter EASE_OUT_QUINT */
+  --sans: Inter, system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+}
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; background: #0b0c0d; font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--focus, #8ab4ff); outline-offset: 2px; }
+svg { display: block; }
+
+/* ---------- Stage, scaled to fit, letterboxed ---------- */
+#stage {
+  position: absolute; left: 50%; top: 50%; width: 1440px; height: 900px; overflow: hidden;
+  transform: translate(-50%, -50%) scale(var(--s, 1));
+  user-select: none;
+
+  /* graphite ramp, dark */
+  --surf: #18191c;
+  --raised: #222327;
+  --seg-on: #303136;
+  --seg-shadow: inset 0 1px 0 rgba(255,255,255,.08);
+  --line: rgba(236,236,238,.08);
+  --line-2: rgba(236,236,238,.12);
+  --t1: #ececee;
+  --t2: #a3a3a8;
+  --t3: #85858b;
+  --hover: rgba(236,236,238,.06);
+  --press: rgba(236,236,238,.10);
+  --track: rgba(236,236,238,.10);
+  --fill: rgba(236,236,238,.34);
+  --tick: #ececee;
+  --sw-off: #2a2b2f;
+  --tb: #1b1c1f;
+  --warm: #e2a446;
+  --hot: #ef7448;
+  --menu-shadow: 0 16px 40px rgba(0,0,0,.42), 0 2px 6px rgba(0,0,0,.24);
+  --ov-shadow: 0 12px 32px rgba(0,0,0,.36);
+  }
+#stage.light {
+  --surf: #ffffff;
+  --raised: #f1f1f3;
+  --seg-on: #ffffff;
+  --seg-shadow: 0 1px 2px rgba(0,0,0,.08), 0 0 0 1px rgba(23,23,23,.06);
+  --line: rgba(23,23,23,.08);
+  --line-2: rgba(23,23,23,.12);
+  --t1: #171717;
+  --t2: #525252;
+  --t3: #737373;
+  --hover: rgba(23,23,23,.05);
+  --press: rgba(23,23,23,.08);
+  --track: rgba(23,23,23,.10);
+  --fill: rgba(23,23,23,.30);
+  --tick: #171717;
+  --sw-off: #e4e4e7;
+  --tb: #f4f4f5;
+  --warm: #a8620f;
+  --hot: #c2421c;
+  --menu-shadow: 0 8px 24px rgba(0,0,0,.10), 0 1px 2px rgba(0,0,0,.06);
+  --ov-shadow: 0 8px 24px rgba(0,0,0,.12);
+  }
+
+/* ---------- Wallpaper and a window behind ---------- */
+.wall { position: absolute; inset: 0; }
+.win {
+  position: absolute; left: 420px; top: 120px; width: 640px; height: 400px;
+  background: #121315; border-radius: 12px; overflow: hidden;
+  box-shadow: 0 24px 60px rgba(0,0,0,.45), 0 0 0 1px rgba(255,255,255,.06);
+}
+.win-bar { height: 36px; display: flex; align-items: center; justify-content: center; position: relative; background: #1a1b1e; color: #a3a3a8; font-size: 12px; }
+.win-x { position: absolute; right: 8px; top: 8px; width: 20px; height: 20px; border-radius: 10px; background: #2a2b2f; display: grid; place-items: center; color: #a3a3a8; }
+.win pre { padding: 12px 16px; font: 12px/20px var(--mono); color: #a3a3a8; }
+.win .g { color: #8fb59a; } .win .c { color: #86a9b6; } .win .w { color: #ececee; }
+
+/* ---------- Taskbar ---------- */
+#taskbar {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 48px; z-index: 10;
+  background: var(--tb); box-shadow: inset 0 1px 0 var(--line);
+  display: flex; align-items: center; padding: 0 8px; color: var(--t1);
+  transition: background-color 180ms var(--ease);
+}
+.tb-group { display: flex; align-items: center; gap: 4px; height: 100%; }
+.tb-right { margin-left: auto; }
+.tb-btn { width: 40px; height: 40px; border-radius: 8px; display: grid; place-items: center; position: relative; transition: background-color 120ms var(--ease); }
+.tb-btn:hover { background: var(--hover); }
+.tb-btn.run::after { content: ""; position: absolute; left: 14px; bottom: 2px; width: 12px; height: 2px; border-radius: 1px; background: var(--t2); }
+.tray { display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 12px; border-radius: 8px; color: var(--t2); transition: background-color 120ms var(--ease); }
+.tray:hover { background: var(--hover); }
+.tray svg { width: 16px; height: 16px; }
+.clock { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; height: 40px; padding: 0 12px; border-radius: 8px; font-size: 12px; line-height: 16px; transition: background-color 120ms var(--ease); }
+.clock:hover { background: var(--hover); }
+.clock b { font-weight: 500; color: var(--t1); font-variant-numeric: tabular-nums; }
+.clock span { color: var(--t2); }
+.slot { display: flex; align-items: center; height: 100%; }
+#slotCenter { position: absolute; left: 50%; top: 0; transform: translateX(-50%); }
+
+/* ---------- The taskbar widget ---------- */
+#sm {
+  height: 40px; display: flex; align-items: center; gap: 12px; padding: 0 12px; border-radius: 8px;
+  transition: background-color 120ms var(--ease), opacity 160ms var(--ease);
+}
+#sm:hover { background: var(--hover); }
+#sm.active { background: var(--press); }
+#sm.moving { opacity: 0; }
+.net { display: grid; grid-template-rows: 16px 16px; font: 12px/16px var(--mono); font-variant-numeric: tabular-nums; }
+.net .r { display: flex; align-items: center; gap: 4px; }
+.net svg { width: 12px; height: 12px; color: var(--t3); }
+.net .v { width: calc(var(--vw, 5) * 1ch); text-align: right; color: var(--t1); }
+.net .u { width: 4ch; color: var(--t2); }
+.divider { width: 1px; height: 24px; background: var(--line-2); }
+.stats { display: flex; gap: 20px; align-items: center; }
+.st { width: 56px; display: grid; grid-template-rows: 16px 16px; font: 11px/16px var(--mono); font-variant-numeric: tabular-nums; }
+.st .l1 { display: flex; justify-content: space-between; align-items: baseline; }
+.st .lb { color: var(--t3); }
+.st .vl { color: var(--t1); font-size: 12px; }
+.st .l2 { display: flex; align-items: center; gap: 4px; }
+.st .tp { width: 3ch; text-align: right; color: var(--t2); margin-left: auto; transition: color 300ms var(--ease); }
+.st .l2 .scale { flex: 1; }
+.no-temps .st .tp { display: none; }
+.no-bars .st .scale { display: none; }
+.no-temps.no-bars .st { grid-template-rows: 32px; }
+.no-temps.no-bars .st .l2 { display: none; }
+.st.asleep .vl { color: var(--t3); }
+.hide { display: none !important; }
+
+.warm { color: var(--warm) !important; }
+.hot { color: var(--hot) !important; }
+
+/* ---------- Signature: the index tick on every scale ---------- */
+.scale { --sh: 9px; --th: 3px; position: relative; display: block; height: var(--sh); }
+.scale::before, .scale .fill { content: ""; position: absolute; left: 0; right: 0; top: calc((var(--sh) - var(--th)) / 2); height: var(--th); border-radius: 2px; }
+.scale::before { background: var(--track); }
+.scale .fill { background: var(--fill); transform-origin: 0 50%; transform: scaleX(var(--v, 0)); transition: transform 300ms var(--ease); }
+.scale .ndl { position: absolute; inset: 0; transform: translateX(calc(var(--v, 0) * 100%)); transition: transform 300ms var(--ease), opacity 160ms var(--ease); }
+.scale .ndl::after { content: ""; position: absolute; left: -1px; top: 0; width: 2px; height: var(--sh); border-radius: 1px; background: var(--tick); }
+.scale.off .ndl { opacity: 0; }
+
+/* ---------- Menu ---------- */
+#menu {
+  position: absolute; bottom: 56px; left: 0; width: 360px; z-index: 20;
+  background: var(--surf); color: var(--t1); border-radius: 16px; box-shadow: var(--menu-shadow), inset 0 0 0 1px var(--line-2);
+  overflow: hidden; opacity: 0; transform: translateY(8px) scale(.98); transform-origin: var(--ox, 50%) 100%;
+  visibility: hidden; pointer-events: none;
+  transition: opacity 140ms var(--ease), transform 140ms var(--ease), visibility 0s linear 140ms, height 240ms var(--ease), background-color 180ms var(--ease);
+}
+#menu.open {
+  opacity: 1; transform: none; visibility: visible; pointer-events: auto;
+  transition: opacity 200ms var(--ease), transform 200ms var(--ease), visibility 0s, height 240ms var(--ease), background-color 180ms var(--ease);
+}
+.page { position: absolute; left: 0; right: 0; top: 0; padding: 16px; transition: opacity 220ms var(--ease), transform 220ms var(--ease); }
+.page.out-l { opacity: 0; transform: translateX(-12px); pointer-events: none; transition-duration: 120ms; }
+.page.out-r { opacity: 0; transform: translateX(12px); pointer-events: none; transition-duration: 120ms; }
+
+.mhead { display: flex; align-items: center; justify-content: space-between; height: 28px; }
+.mtitle { font-size: 13px; line-height: 20px; color: var(--t2); }
+.icon-btn { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: var(--t2); transition: background-color 120ms var(--ease), color 120ms var(--ease), transform 120ms var(--ease); }
+.icon-btn:hover { background: var(--hover); color: var(--t1); }
+.icon-btn:active { transform: scale(.96); }
+.icon-btn svg { width: 16px; height: 16px; }
+
+.figs { display: flex; justify-content: space-between; align-items: baseline; margin-top: 4px; height: 36px; }
+.fig { display: flex; align-items: baseline; gap: 6px; font-variant-numeric: tabular-nums; }
+.fig svg { width: 16px; height: 16px; color: var(--t3); align-self: center; }
+.fig .big { font: 500 28px/36px var(--sans); color: var(--t1); }
+.fig .mid { font: 500 15px/20px var(--sans); color: var(--t1); }
+.fig .un { font-size: 13px; color: var(--t2); }
+
+.trace { margin-top: 12px; overflow: visible; }
+.trace text { font: 11px var(--mono); fill: var(--t3); }
+
+.sep { height: 1px; background: var(--line); margin: 16px 0; }
+.shead { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; line-height: 20px; color: var(--t2); }
+.meta { font: 11px/16px var(--mono); color: var(--t3); }
+.tgrid { display: flex; gap: 32px; margin-top: 8px; }
+.tgrid > div { display: flex; flex-direction: column; gap: 2px; }
+.lbl { font-size: 12px; line-height: 16px; color: var(--t3); }
+.val { font: 500 15px/20px var(--sans); font-variant-numeric: tabular-nums; color: var(--t1); }
+
+.rows { margin-top: 8px; display: flex; flex-direction: column; gap: 12px; }
+.r1, .r2 { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.r1 { font-size: 13px; line-height: 20px; }
+.r1 .nm { color: var(--t1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.r1 .nv { font: 13px/20px var(--mono); color: var(--t1); font-variant-numeric: tabular-nums; flex: none; }
+.r2 { font-size: 12px; line-height: 16px; color: var(--t2); font-variant-numeric: tabular-nums; }
+.r2 .scale { flex: 0 0 96px; }
+.r2 .dt { transition: color 300ms var(--ease); }
+
+.ribbon { margin-top: 8px; overflow: visible; }
+.ribbon text { font: 11px var(--mono); fill: var(--t3); }
+.ribbon text.tv { fill: var(--t2); transition: fill 300ms var(--ease); }
+.ribbon text.tv.warm { fill: var(--warm); } .ribbon text.tv.hot { fill: var(--hot); }
+
+/* settings page */
+.back { display: flex; align-items: center; gap: 4px; height: 28px; padding: 0 8px 0 4px; margin-left: -4px; border-radius: 8px; font-size: 13px; color: var(--t1); transition: background-color 120ms var(--ease), transform 120ms var(--ease); }
+.back:hover { background: var(--hover); }
+.back:active { transform: scale(.98); }
+.back svg { width: 16px; height: 16px; color: var(--t2); }
+.glabel { display: flex; justify-content: space-between; align-items: center; height: 24px; margin: 12px 0 4px; font-size: 12px; color: var(--t3); }
+.glabel:first-of-type { margin-top: 8px; }
+.srow { display: flex; align-items: center; justify-content: space-between; height: 36px; font-size: 13px; color: var(--t1); position: relative; transition: opacity 160ms var(--ease); }
+.srow.sub { padding-left: 16px; }
+.srow.sub2 { padding-left: 32px; }
+.srow.sub::before, .srow.sub2::before, .srow.sub2::after { content: ""; position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line-2); }
+.srow.sub::before { left: 4px; }
+.srow.sub2::before { left: 4px; } .srow.sub2::after { left: 20px; }
+.srow.dis { opacity: .4; pointer-events: none; }
+.sw { width: 32px; height: 20px; border-radius: 10px; background: var(--sw-off); position: relative; flex: none; box-shadow: inset 0 0 0 1px var(--line-2); transition: background-color 160ms var(--ease); }
+.sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 7px; background: var(--t3); transition: transform 160ms var(--ease), background-color 160ms var(--ease); }
+.sw[aria-checked="true"] { background: var(--t1); box-shadow: none; }
+.sw[aria-checked="true"]::after { transform: translateX(12px); background: var(--surf); }
+.rng { display: flex; align-items: center; gap: 12px; }
+.rng output { font: 12px/16px var(--mono); color: var(--t2); width: 4ch; text-align: right; }
+input[type=range] { -webkit-appearance: none; appearance: none; width: 136px; height: 16px; background: transparent; cursor: pointer; }
+input[type=range]::-webkit-slider-runnable-track { height: 3px; border-radius: 2px; background: linear-gradient(to right, var(--fill) var(--p, 50%), var(--track) var(--p, 50%)); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 4px; height: 16px; border-radius: 2px; background: var(--tick); margin-top: -6.5px; }
+input[type=range]::-moz-range-track { height: 3px; border-radius: 2px; background: var(--track); }
+input[type=range]::-moz-range-progress { height: 3px; border-radius: 2px; background: var(--fill); }
+input[type=range]::-moz-range-thumb { width: 4px; height: 16px; border: 0; border-radius: 2px; background: var(--tick); }
+.seg { display: flex; background: var(--raised); border-radius: 10px; padding: 2px; gap: 2px; }
+.seg button { flex: 1 1 auto; height: 28px; padding: 0 6px; border-radius: 8px; font-size: 12px; color: var(--t2); white-space: nowrap; font-variant-numeric: tabular-nums; transition: background-color 120ms var(--ease), color 120ms var(--ease), box-shadow 120ms var(--ease); }
+.seg button:hover { color: var(--t1); }
+.seg button[aria-pressed="true"] { background: var(--seg-on); color: var(--t1); box-shadow: var(--seg-shadow); }
+.custom { display: flex; align-items: center; gap: 6px; font: 12px var(--mono); color: var(--t2); transition: opacity 160ms var(--ease); }
+.custom.off { opacity: 0; pointer-events: none; }
+.custom input { width: 56px; height: 24px; border-radius: 6px; border: 0; box-shadow: inset 0 0 0 1px var(--line-2); background: var(--raised); color: var(--t1); font: 12px var(--mono); text-align: right; padding: 0 6px; }
+
+/* ---------- Floating overlay ---------- */
+#ovWrap {
+  position: absolute; left: 0; top: 0; z-index: 15; transform-origin: 100% 0;
+  opacity: 0; transform: scale(.96); visibility: hidden; pointer-events: none;
+  transition: opacity 160ms var(--ease), transform 160ms var(--ease), visibility 0s linear 160ms;
+}
+#ovWrap.shown { opacity: 1; transform: none; visibility: visible; transition: opacity 220ms var(--ease), transform 220ms var(--ease), visibility 0s; }
+#ov { position: relative; font-size: 12px; width: 17em; height: var(--fh, 14em); color: var(--t1); pointer-events: none; opacity: var(--op, .9); transition: opacity 180ms var(--ease); }
+#ov:hover, #ov.dragging { opacity: 1; }
+#ovWrap:not(.shown) #ov * { pointer-events: none !important; }
+.skin { position: absolute; top: 0; right: 0; width: 17em; height: var(--fh, 14em); border-radius: .75em; background: var(--surf); box-shadow: var(--ov-shadow), inset 0 0 0 1px var(--line-2); pointer-events: auto; cursor: grab; transition: width 240ms var(--ease), height 240ms var(--ease), background-color 180ms var(--ease); }
+#ov.dragging .skin, #ov.dragging .full { cursor: grabbing; }
+#ov.mini .skin { width: 9.5em; height: 2.5em; }
+#ov.mini.peek .skin { width: 17em; height: var(--fh, 14em); }
+#ov.resizing .skin { transition: none; }
+.full { position: absolute; top: 0; left: 0; width: 17em; padding: .25em 1em 1em; pointer-events: auto; cursor: grab; transition: opacity 160ms var(--ease) 60ms; }
+#ov.mini:not(.peek) .full { opacity: 0; pointer-events: none; transition: opacity 100ms var(--ease); }
+.ovh { height: 2em; display: flex; align-items: center; font: .9167em/1 var(--mono); color: var(--t3); }
+.ovr { margin-top: .75em; }
+.ovh + .ovr { margin-top: .25em; }
+.ovr1 { display: flex; align-items: baseline; gap: .5em; line-height: 1.5em; }
+.ovl { flex: 1; color: var(--t2); }
+.ovt, .ovd { font: .9167em var(--mono); color: var(--t3); font-variant-numeric: tabular-nums; transition: color 300ms var(--ease); }
+.ovv { font: 500 1.1667em var(--mono); width: 4ch; text-align: right; font-variant-numeric: tabular-nums; }
+.ovr .scale { --sh: .75em; --th: .25em; margin-top: .25em; }
+#ov.no-temps .ovt { display: none; }
+#ov.no-bars .ovr .scale { display: none; }
+.ovr.asleep .ovv { color: var(--t3); }
+.minic { position: absolute; top: 0; right: 2.25em; height: 2.5em; display: flex; align-items: center; gap: .5em; font: .9167em var(--mono); font-variant-numeric: tabular-nums; opacity: 0; pointer-events: none; transition: opacity 100ms var(--ease); }
+.minic .lb { color: var(--t3); }
+.minic .tp { color: var(--t2); }
+#ov.mini:not(.peek) .minic { opacity: 1; transition: opacity 160ms var(--ease) 80ms; }
+.ovbtn { position: absolute; top: .25em; right: .25em; width: 2em; height: 2em; border-radius: .5em; display: grid; place-items: center; color: var(--t2); pointer-events: auto; z-index: 2; transition: background-color 120ms var(--ease), color 120ms var(--ease), transform 120ms var(--ease); }
+.ovbtn:hover { background: var(--hover); color: var(--t1); }
+.ovbtn:active { transform: scale(.94); }
+.ovbtn svg { width: 1.1667em; height: 1.1667em; }
+.grip { position: absolute; right: 0; bottom: 0; width: 1.5em; height: 1.5em; display: grid; place-items: center; color: var(--t3); cursor: nwse-resize; pointer-events: auto; transition: color 120ms var(--ease), opacity 120ms var(--ease); }
+.grip:hover { color: var(--t1); }
+.grip svg { width: .8333em; height: .8333em; }
+#ov.mini .grip { opacity: 0; pointer-events: none; }
+
+/* ---------- Concept card ---------- */
+#card {
+  position: fixed; left: 16px; top: 16px; z-index: 100; width: 360px; max-height: calc(100vh - 88px); overflow: auto;
+  background: #141517; color: #ececee; border-radius: 14px; box-shadow: 0 12px 32px rgba(0,0,0,.4), inset 0 0 0 1px rgba(236,236,238,.10);
+  font-size: 12px; line-height: 18px; padding: 16px;
+}
+#card.closed { width: auto; padding: 0; overflow: hidden; }
+#card.closed .cbody { display: none; }
+.chead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#card.closed .chead { padding: 8px 8px 8px 16px; }
+.cname { font-size: 16px; line-height: 24px; font-weight: 500; }
+.cname span { color: #85858b; font-weight: 400; }
+.ctoggle { height: 28px; padding: 0 10px; border-radius: 8px; color: #a3a3a8; font-size: 12px; transition: background-color 120ms var(--ease), color 120ms var(--ease); }
+.ctoggle:hover { background: rgba(236,236,238,.06); color: #ececee; }
+.cskill { color: #a3a3a8; margin-top: 2px; }
+.cbody h3 { font-size: 12px; font-weight: 500; color: #ececee; margin: 16px 0 6px; }
+.cbody dl { display: grid; grid-template-columns: 72px 1fr; gap: 4px 8px; color: #a3a3a8; }
+.cbody dt { color: #85858b; }
+.cbody ul { list-style: none; padding: 0; color: #a3a3a8; display: flex; flex-direction: column; gap: 2px; }
+.cbody code { font: 11px var(--mono); color: #ececee; }
+.ctrl { display: flex; flex-wrap: wrap; gap: 4px; }
+.ctrl button { height: 28px; padding: 0 10px; border-radius: 8px; background: #222327; color: #a3a3a8; box-shadow: inset 0 0 0 1px rgba(236,236,238,.08); transition: background-color 120ms var(--ease), color 120ms var(--ease), transform 120ms var(--ease); }
+.ctrl button:hover { color: #ececee; }
+.ctrl button:active { transform: scale(.97); }
+.ctrl button[aria-pressed="true"] { background: #ececee; color: #141517; box-shadow: none; }
+
+#stage.no-anim *, #stage.no-anim *::before, #stage.no-anim *::after { transition: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  #stage *, #stage *::before, #stage *::after { transition-duration: 1ms !important; transition-delay: 0s !important; }
+  #ovWrap, #menu { transform: none !important; }
+}
+</style>
+</head>
+<body>
+
+<div id="stage">
+  <!-- wallpaper: dusk over ridges, pure SVG -->
+  <svg class="wall" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <defs>
+      <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#161c24"/>
+        <stop offset=".5" stop-color="#26313b"/>
+        <stop offset=".74" stop-color="#4b4d4f"/>
+        <stop offset=".86" stop-color="#6a6155"/>
+        <stop offset="1" stop-color="#6a6155"/>
+      </linearGradient>
+    </defs>
+    <rect width="1440" height="900" fill="url(#sky)"/>
+    <path d="M0 640 L120 600 L230 622 L360 560 L470 598 L610 548 L720 590 L860 540 L990 586 L1120 552 L1260 600 L1440 566 L1440 900 L0 900Z" fill="#2c343c" opacity=".9"/>
+    <path d="M0 700 L150 650 L280 690 L420 632 L560 676 L700 640 L830 690 L980 646 L1110 684 L1250 640 L1440 680 L1440 900 L0 900Z" fill="#20272e"/>
+    <path d="M0 780 L180 724 L330 766 L500 716 L680 770 L860 730 L1020 772 L1200 726 L1440 770 L1440 900 L0 900Z" fill="#161b20"/>
+  </svg>
+
+  <div class="win" aria-hidden="true">
+    <div class="win-bar">Terminal · ~/src/renderer
+      <span class="win-x"><svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2 2l6 6M8 2l-6 6"/></svg></span>
+    </div>
+<pre><span class="w">$ cargo build --release</span>
+   <span class="g">Compiling</span> proc-macro2 v1.0.89
+   <span class="g">Compiling</span> unicode-ident v1.0.13
+   <span class="g">Compiling</span> serde v1.0.214
+   <span class="g">Compiling</span> syn v2.0.87
+   <span class="g">Compiling</span> tokio v1.41.1
+   <span class="g">Compiling</span> naga v23.0.0
+   <span class="g">Compiling</span> wgpu-hal v23.0.1
+   <span class="g">Compiling</span> wgpu-core v23.0.1
+   <span class="g">Compiling</span> image v0.25.5
+   <span class="g">Compiling</span> renderer v0.4.2 (~/src/renderer)
+    <span class="c">Building</span> [=================>       ] 212/287: wgpu-core, image</pre>
+  </div>
+
+  <!-- floating overlay -->
+  <div id="ovWrap">
+    <div id="ov">
+      <div class="skin"></div>
+      <div class="full">
+        <div class="ovh" id="ovEvery">every 1 s</div>
+        <div class="ovr" data-k="cpu"><div class="ovr1"><span class="ovl">CPU</span><span class="ovt"></span><span class="ovv"></span></div><span class="scale"><i class="fill"></i><i class="ndl"></i></span></div>
+        <div class="ovr" data-k="gpu"><div class="ovr1"><span class="ovl">GPU</span><span class="ovt"></span><span class="ovv"></span></div><span class="scale"><i class="fill"></i><i class="ndl"></i></span></div>
+        <div class="ovr" data-k="ram"><div class="ovr1"><span class="ovl">RAM</span><span class="ovd"></span><span class="ovv"></span></div><span class="scale"><i class="fill"></i><i class="ndl"></i></span></div>
+        <div class="ovr" data-k="disk"><div class="ovr1"><span class="ovl">Disk</span><span class="ovd"></span><span class="ovv"></span></div><span class="scale"><i class="fill"></i><i class="ndl"></i></span></div>
+      </div>
+      <div class="minic" aria-hidden="true"><span class="lb">CPU</span><span class="vl" id="miniV">42%</span><span class="tp" id="miniT">71°</span></div>
+      <button class="ovbtn" id="ovBtn" aria-label="Miniature"></button>
+      <div class="grip" id="grip" aria-label="Resize"><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M9 3L3 9M9 7L7 9"/></svg></div>
+    </div>
+  </div>
+
+  <!-- menu, opens upward from the widget -->
+  <div id="menu" role="dialog" aria-label="SpeedMeter">
+    <div class="page" id="pgRead">
+      <div class="mhead">
+        <span class="mtitle">Network, last minute</span>
+        <button class="icon-btn" id="toSettings" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7h-9M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></svg></button>
+      </div>
+      <div class="figs">
+        <div class="fig"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M19 12l-7 7-7-7"/></svg><span class="big" id="mDown">0</span><span class="un" id="mDownU">MB/s</span></div>
+        <div class="fig"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg><span class="mid" id="mUp">0</span><span class="un" id="mUpU">KB/s</span></div>
+      </div>
+      <svg class="trace" id="trace" width="328" height="140" viewBox="0 0 328 140" aria-label="Network speed, last minute">
+        <defs><clipPath id="trClip"><rect x="0" y="0" width="328" height="140"/></clipPath></defs>
+        <line x1="0" x2="328" y1="18" y2="18" stroke="var(--line-2)" stroke-dasharray="2 4"/>
+        <line x1="0" x2="328" y1="124" y2="124" stroke="var(--line-2)" stroke-dasharray="2 4"/>
+        <g clip-path="url(#trClip)">
+          <g id="trG">
+            <path id="dArea" fill="var(--t1)" fill-opacity=".08"/>
+            <path id="uArea" fill="var(--t2)" fill-opacity=".10"/>
+            <path id="dLine" fill="none" stroke="var(--t1)" stroke-width="1.5" stroke-linejoin="round"/>
+            <path id="uLine" fill="none" stroke="var(--t2)" stroke-width="1.5" stroke-linejoin="round"/>
+          </g>
+        </g>
+        <line x1="0" x2="328" y1="92" y2="92" stroke="var(--line-2)"/>
+        <g class="tk" id="dTick"><rect x="326" y="-7" width="2" height="14" rx="1" fill="var(--tick)"/></g>
+        <g class="tk" id="uTick"><rect x="326" y="-6" width="2" height="12" rx="1" fill="var(--t2)"/></g>
+        <text x="0" y="10" id="dMax">40 MB/s</text>
+        <text x="0" y="138" id="uMax">8 MB/s</text>
+        <text x="328" y="138" text-anchor="end">now</text>
+      </svg>
+
+      <div class="sep"></div>
+      <div class="shead"><span>Today</span><span class="meta">resets at midnight</span></div>
+      <div class="tgrid">
+        <div><span class="lbl">Downloaded</span><span class="val" id="tdDown">4.82 GB</span></div>
+        <div><span class="lbl">Uploaded</span><span class="val" id="tdUp">612 MB</span></div>
+      </div>
+
+      <div class="sep"></div>
+      <div class="shead"><span>System</span></div>
+      <div class="rows">
+        <div class="mrow" data-k="cpu"><div class="r1"><span class="nm">CPU</span><span class="nv"></span></div><div class="r2"><span class="dt"></span><span class="scale"><i class="fill"></i><i class="ndl"></i></span></div></div>
+        <div class="mrow" data-k="ram"><div class="r1"><span class="nm">Memory</span><span class="nv"></span></div><div class="r2"><span class="dt"></span><span class="scale"><i class="fill"></i><i class="ndl"></i></span></div></div>
+        <div class="mrow" data-k="disk"><div class="r1"><span class="nm">Disk</span><span class="nv"></span></div><div class="r2"><span class="dt"></span><span class="scale"><i class="fill"></i><i class="ndl"></i></span></div></div>
+        <div class="mrow" data-k="gpu"><div class="r1"><span class="nm">NVIDIA GeForce RTX 4070 Laptop GPU</span><span class="nv"></span></div><div class="r2"><span class="dt"></span><span class="scale"><i class="fill"></i><i class="ndl"></i></span></div></div>
+        <div class="mrow" data-k="igpu"><div class="r1"><span class="nm">Intel GPU</span><span class="nv"></span></div><div class="r2"><span class="dt">Active time</span><span class="scale"><i class="fill"></i><i class="ndl"></i></span></div></div>
+      </div>
+
+      <div class="sep"></div>
+      <div class="shead"><span>Heat, last minute</span><span class="meta">colour starts at 70 °C</span></div>
+      <svg class="ribbon" id="ribbon" width="328" height="28" viewBox="0 0 328 28" aria-label="CPU and GPU temperature, last minute">
+        <defs><clipPath id="rbClip"><rect x="36" y="0" width="251" height="12" rx="2"/><rect x="36" y="16" width="251" height="12" rx="2"/></clipPath></defs>
+        <text x="0" y="10">CPU</text><text x="0" y="26">GPU</text>
+        <g clip-path="url(#rbClip)"><g id="rbG"></g></g>
+        <rect x="287" y="-2" width="2" height="32" rx="1" fill="var(--tick)"/>
+        <text class="tv" id="rbCpu" x="328" y="10" text-anchor="end">71°</text>
+        <text class="tv" id="rbGpu" x="328" y="26" text-anchor="end">58°</text>
+      </svg>
+    </div>
+
+    <div class="page out-r" id="pgSet">
+      <div class="mhead">
+        <button class="back" id="toRead"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>Settings</button>
+      </div>
+      <div class="glabel">In the taskbar</div>
+      <div class="srow"><span>CPU, GPU, RAM and disk</span><button class="sw" role="switch" data-key="stats" aria-label="CPU, GPU, RAM and disk"></button></div>
+      <div class="srow sub" data-parent="stats"><span>Temperatures</span><button class="sw" role="switch" data-key="temps" aria-label="Temperatures"></button></div>
+      <div class="srow sub" data-parent="stats"><span>Usage bars</span><button class="sw" role="switch" data-key="bars" aria-label="Usage bars"></button></div>
+      <div class="srow sub" data-parent="stats"><span>Floating overlay</span><button class="sw" role="switch" data-key="overlay" aria-label="Floating overlay"></button></div>
+      <div class="srow sub2" data-parent="overlay"><span>Miniature</span><button class="sw" role="switch" data-key="mini" aria-label="Miniature"></button></div>
+      <div class="srow sub2" data-parent="overlay"><span>Opacity</span><span class="rng"><input type="range" id="opRange" min="20" max="100" step="5" aria-label="Overlay opacity"><output id="opOut">90%</output></span></div>
+
+      <div class="glabel">Speed unit</div>
+      <div class="seg" data-key="unit">
+        <button data-val="autoB">Auto, bytes</button><button data-val="autoBits">Auto, bits</button><button data-val="Kbps">Kbps</button><button data-val="Mbps">Mbps</button><button data-val="KB/s">KB/s</button><button data-val="MB/s">MB/s</button>
+      </div>
+
+      <div class="glabel"><span>Refresh every, seconds</span><span class="custom off" id="customBox"><input type="number" id="customIn" min="0.25" max="10" step="0.25" value="1.5" aria-label="Custom refresh in seconds">s</span></div>
+      <div class="seg" data-key="refresh">
+        <button data-val="0.25">0.25</button><button data-val="0.5">0.5</button><button data-val="1">1</button><button data-val="2">2</button><button data-val="5">5</button><button data-val="10">10</button><button data-val="custom">Custom</button>
+      </div>
+
+      <div class="glabel">Position in the bar</div>
+      <div class="seg" data-key="position">
+        <button data-val="left">Left</button><button data-val="center">Center</button><button data-val="right">Right</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- taskbar -->
+  <div id="taskbar">
+    <div class="tb-group">
+      <button class="tb-btn" aria-label="Start"><svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor"><rect x="2" y="2" width="7" height="7" rx="2"/><rect x="11" y="2" width="7" height="7" rx="2" opacity=".55"/><rect x="2" y="11" width="7" height="7" rx="2" opacity=".55"/><rect x="11" y="11" width="7" height="7" rx="2"/></svg></button>
+      <button class="tb-btn" aria-label="Files"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="#6f8296"/><path d="M3 10h18v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="#8597aa"/></svg></button>
+      <button class="tb-btn run" aria-label="Browser"><svg width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="#b9774a"/><circle cx="12" cy="12" r="4" fill="#e9dccb"/></svg></button>
+      <button class="tb-btn run" aria-label="Terminal"><svg width="24" height="24" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3" fill="#2b2d31" stroke="#55575d"/><path d="M7 9l3 3-3 3M12 15h5" fill="none" stroke="#c9c9cd" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button class="tb-btn" aria-label="Code editor"><svg width="24" height="24" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4" fill="#4a6f8e"/><path d="M10 9l-3 3 3 3M14 9l3 3-3 3" fill="none" stroke="#e6edf3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <div class="slot" id="slotLeft"></div>
+    </div>
+    <div class="slot" id="slotCenter"></div>
+    <div class="tb-group tb-right">
+      <div class="slot" id="slotRight">
+        <div id="sm" role="button" tabindex="0" aria-label="SpeedMeter" aria-haspopup="dialog">
+          <div class="net">
+            <div class="r"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M19 12l-7 7-7-7"/></svg><span class="v" id="wDown">0</span><span class="u" id="wDownU">MB/s</span></div>
+            <div class="r"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg><span class="v" id="wUp">0</span><span class="u" id="wUpU">KB/s</span></div>
+          </div>
+          <span class="divider" id="wDiv"></span>
+          <div class="stats" id="wStats">
+            <div class="st" data-k="cpu"><div class="l1"><span class="lb">CPU</span><span class="vl"></span></div><div class="l2"><span class="scale"><i class="fill"></i><i class="ndl"></i></span><span class="tp"></span></div></div>
+            <div class="st" data-k="gpu"><div class="l1"><span class="lb">GPU</span><span class="vl"></span></div><div class="l2"><span class="scale"><i class="fill"></i><i class="ndl"></i></span><span class="tp"></span></div></div>
+            <div class="st" data-k="ram"><div class="l1"><span class="lb">RAM</span><span class="vl"></span></div><div class="l2"><span class="scale"><i class="fill"></i><i class="ndl"></i></span></div></div>
+            <div class="st" data-k="disk"><div class="l1"><span class="lb">Disk</span><span class="vl"></span></div><div class="l2"><span class="scale"><i class="fill"></i><i class="ndl"></i></span></div></div>
+          </div>
+        </div>
+      </div>
+      <button class="tray" aria-label="Network, volume and battery">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0M1.42 9a16 16 0 0 1 21.16 0M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01"/></svg>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4zM15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 11v2"/><rect x="5" y="10" width="9" height="4" rx="1" fill="currentColor" stroke="none"/></svg>
+      </button>
+      <button class="clock" aria-label="Clock"><b id="clkT">14:32</b><span id="clkD">Tue 24 Nov</span></button>
+    </div>
+  </div>
+</div>
+
+<aside id="card" aria-label="Concept card">
+  <div class="chead">
+    <div class="cname">Trace <span>concept D</span></div>
+    <button class="ctoggle" id="cardToggle" aria-expanded="true">Hide</button>
+  </div>
+  <div class="cbody">
+    <div class="cskill">Skill: unslop by Damir Sokolovsky<br>Used under CC BY 4.0</div>
+    <h3>Jump to</h3>
+    <div class="ctrl">
+      <button data-c="menu">Menu</button>
+      <button data-c="overlay">Overlay</button>
+      <button data-c="mini">Miniature</button>
+      <button data-c="stats">Taskbar stats</button>
+      <button data-c="light">Light</button>
+    </div>
+    <h3>Direction</h3>
+    <dl>
+      <dt>Product</dt><dd>A speed and system meter in the bottom bar, read at a glance during builds, renders, downloads and games</dd>
+      <dt>Character</dt><dd>Exact, unhurried, warm only when hot</dd>
+      <dt>World</dt><dd>A bench instrument on a night shift: a chart recorder's trace and a laptop's thermals</dd>
+      <dt>Moments</dt><dd>The mirrored network trace and the heat ribbon, the one place colour appears, and only above 70 °C</dd>
+      <dt>Signature</dt><dd>The index tick, a short upright mark on the current value of every bar, trace, ribbon and slider</dd>
+    </dl>
+    <h3>Motion</h3>
+    <ul>
+      <li>One curve <code>cubic-bezier(.22,1,.36,1)</code>, Clutter <code>EASE_OUT_QUINT</code></li>
+      <li>Menu open <code>200ms</code>: fade, rise 8px, scale .98 to 1 from the widget. Close <code>140ms</code></li>
+      <li>Settings page <code>220ms</code>: slide 12px and fade, height <code>240ms</code></li>
+      <li>Overlay show <code>220ms</code> scale .96 to 1 from top right, hide <code>160ms</code></li>
+      <li>Miniature to full <code>240ms</code> from the button corner, content fades <code>160ms</code> after <code>60ms</code>, collapse waits <code>240ms</code></li>
+      <li>Ticks and bars <code>300ms</code> per reading. The trace and ribbon shift one step per reading, <code>min(300ms, 0.8 × refresh)</code></li>
+      <li>Hover <code>120ms</code> colour, press scale .96 to .98, switch <code>160ms</code></li>
+      <li>Numbers snap like a readout. Nothing moves between readings</li>
+    </ul>
+    <h3>Try</h3>
+    <ul>
+      <li>Click the meter in the taskbar, then the sliders icon</li>
+      <li>Drag the overlay anywhere, pull its bottom right corner</li>
+      <li>Shrink it with its corner button, then hover the miniature</li>
+      <li>Change the unit or refresh rate and watch the trace</li>
+    </ul>
+  </div>
+</aside>
+
+<script>
+(() => {
+'use strict';
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const stage = $('#stage');
+const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+
+const KB = 1024, MB = KB * 1024, GB = MB * 1024;
+const SCREEN_W = 1440, SCREEN_H = 900 - 48;
+
+const S = {
+  stats: true, temps: true, bars: true, overlay: false, mini: false, opacity: 90,
+  unit: 'autoB', refresh: '1', custom: 1.5, position: 'right', theme: 'dark',
+  menu: false, page: 'read', ovX: SCREEN_W - 24 - 221, ovY: 24, fs: 13, peek: false, peekBlock: false
+};
+
+/* ---------- fit the 1440×900 scene ---------- */
+let scale = 1;
+function fit() { scale = Math.min(innerWidth / 1440, innerHeight / 900); stage.style.setProperty('--s', scale); }
+addEventListener('resize', () => { fit(); if (S.menu) placeMenu(); });
+fit();
+const toStage = e => { const r = stage.getBoundingClientRect(); return { x: (e.clientX - r.left) / scale, y: (e.clientY - r.top) / scale }; };
+
+/* ---------- fake live data ---------- */
+const rnd = (a, b) => a + Math.random() * (b - a);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const D = {
+  down: 0, up: 0, net: { mode: 'idle', left: 6, target: 20 * KB, ut: 40 * KB, upBurst: 0 },
+  cpu: 30, cm: { build: true, left: 20, target: 80 }, cpuT: 60,
+  gpu: 0, gm: { asleep: true, left: 14, target: 60 }, gpuT: null,
+  intel: 12, ram: 46, disk: 10, dm: { left: 2, target: 5 },
+  free: 60.8 * GB, total: 456.9 * GB, tDown: 4.82 * GB, tUp: 612 * MB
+};
+function step(dt) {
+  const n = D.net, sq = Math.sqrt(dt);
+  n.left -= dt;
+  if (n.left <= 0) { n.mode = n.mode === 'burst' ? 'idle' : 'burst'; n.left = n.mode === 'burst' ? rnd(8, 24) : rnd(4, 16); if (n.mode === 'burst') n.target = rnd(8, 40) * MB; }
+  if (n.mode === 'burst') { if (Math.random() < dt * .12) n.target = clamp(n.target * rnd(.6, 1.4), 4 * MB, 40 * MB); } else if (Math.random() < dt * .6) n.target = rnd(0, 60) * KB;
+  D.down += (n.target - D.down) * Math.min(1, dt * 1.1);
+  D.down = clamp(D.down * (1 + rnd(-.07, .07) * sq), 0, 40 * MB);
+  if (Math.random() < dt * .05) n.upBurst = rnd(3, 9);
+  if (n.upBurst > 0) { n.upBurst -= dt; if (Math.random() < dt) n.ut = rnd(.8, 5) * MB; }
+  else if (Math.random() < dt * .3) n.ut = n.mode === 'burst' ? rnd(150, 700) * KB : rnd(2, 80) * KB;
+  D.up += (n.ut - D.up) * Math.min(1, dt * 1.2);
+  D.up = clamp(D.up * (1 + rnd(-.15, .15) * sq), 0, 12 * MB);
+  D.tDown += D.down * dt; D.tUp += D.up * dt;
+  D.free = Math.max(GB, D.free - D.down * dt * .5);
+
+  const c = D.cm; c.left -= dt;
+  if (c.left <= 0) { c.build = !c.build; c.left = c.build ? rnd(10, 26) : rnd(6, 16); c.target = c.build ? rnd(70, 100) : rnd(5, 25); }
+  if (Math.random() < dt * .4) c.target = c.build ? rnd(70, 100) : rnd(5, 28);
+  D.cpu = clamp(D.cpu + (c.target - D.cpu) * Math.min(1, dt * 1.4) + rnd(-6, 6) * sq, 5, 100);
+  const ct = 44 + D.cpu * .53;
+  D.cpuT = clamp(D.cpuT + (ct - D.cpuT) * Math.min(1, dt * .4) + rnd(-.6, .6) * sq, 45, 97);
+
+  const g = D.gm; g.left -= dt;
+  if (g.left <= 0) { g.asleep = !g.asleep; g.left = g.asleep ? rnd(10, 24) : rnd(30, 70); if (!g.asleep) { D.gpuT = 40; D.gpu = 0; } }
+  if (g.asleep) { D.gpu = 0; D.gpuT = null; }
+  else {
+    if (Math.random() < dt * .25) g.target = Math.random() < .6 ? rnd(55, 100) : rnd(0, 20);
+    D.gpu = clamp(D.gpu + (g.target - D.gpu) * Math.min(1, dt * 1.2) + rnd(-5, 5) * sq, 0, 100);
+    const gt = 38 + D.gpu * .42, cur = D.gpuT ?? 40;
+    D.gpuT = clamp(cur + (gt - cur) * Math.min(1, dt * .35) + rnd(-.4, .4) * sq, 38, 80);
+  }
+  D.intel = clamp(D.intel + rnd(-5, 5) * sq, 2, 45);
+  D.ram = clamp(D.ram + rnd(-.8, .8) * sq + (c.build ? .12 : -.08) * dt, 40, 60);
+  const k = D.dm; k.left -= dt;
+  if (k.left <= 0) { k.target = Math.random() < .35 ? rnd(40, 100) : rnd(0, 8); k.left = rnd(1.5, 6); }
+  D.disk = clamp(D.disk + (k.target - D.disk) * Math.min(1, dt * 2.5) + rnd(-3, 3) * sq, 0, 100);
+}
+const N = 61;
+const H = { down: [], up: [], cpuT: [], gpuT: [] };
+function record() {
+  H.down.push(D.down); H.up.push(D.up); H.cpuT.push(D.cpuT); H.gpuT.push(D.gpuT);
+  for (const k in H) while (H[k].length > N) H[k].shift();
+}
+// a believable last minute: idle, a build heats up, the GPU wakes, a download starts
+for (let i = 0; i < N; i++) {
+  if (i === 22) { D.net.mode = 'burst'; D.net.left = 60; D.net.target = 26 * MB; }
+  if (i === 30) { D.gm.asleep = false; D.gm.left = 80; D.gm.target = 70; D.gpuT = 40; }
+  if (i === 6) { D.cm.build = true; D.cm.left = 80; D.cm.target = 88; }
+  step(1); record();
+}
+
+/* ---------- formatting ---------- */
+const UNITS = {
+  autoB: b => b < 1000 ? [b, 'B/s', 1] : b < 1000 * KB ? [b / KB, 'KB/s', KB] : b < 1000 * MB ? [b / MB, 'MB/s', MB] : [b / GB, 'GB/s', GB],
+  autoBits: b => { const x = b * 8; return x < 1e3 ? [x, 'bps', 1 / 8] : x < 1e6 ? [x / 1e3, 'Kbps', 1e3 / 8] : x < 1e9 ? [x / 1e6, 'Mbps', 1e6 / 8] : [x / 1e9, 'Gbps', 1e9 / 8]; },
+  'Kbps': b => [b * 8 / 1e3, 'Kbps', 1e3 / 8],
+  'Mbps': b => [b * 8 / 1e6, 'Mbps', 1e6 / 8],
+  'KB/s': b => [b / KB, 'KB/s', KB],
+  'MB/s': b => [b / MB, 'MB/s', MB]
+};
+const VW = { autoB: 5, autoBits: 5, 'Kbps': 6, 'Mbps': 5, 'KB/s': 5, 'MB/s': 5 };
+function num(v, u) {
+  if (u === 'B/s' || u === 'bps') return String(Math.round(v));
+  if (v < 10 && (u === 'MB/s' || u === 'Mbps' || u === 'GB/s' || u === 'Gbps')) return v.toFixed(2);
+  return v < 100 ? v.toFixed(1) : String(Math.round(v));
+}
+function speed(b) { const [v, u] = UNITS[S.unit](b); return [num(v, u), u]; }
+function niceScale(b) {
+  const [v, u, f] = UNITS[S.unit](b);
+  const e = Math.pow(10, Math.floor(Math.log10(Math.max(v, 1e-9))));
+  const s = [1, 2, 4, 5, 8, 10].find(s => s * e >= v * .999) * e;
+  return { bytes: s * f, label: `${+s.toPrecision(3)} ${u}` };
+}
+function size(b) { return b >= GB ? (b / GB).toFixed(b >= 100 * GB ? 1 : 2) + ' GB' : Math.round(b / MB) + ' MB'; }
+const heat = t => t == null ? '' : t >= 90 ? 'hot' : t >= 80 ? 'warm' : '';
+const setHeat = (el, t) => { el.classList.toggle('warm', heat(t) === 'warm'); el.classList.toggle('hot', heat(t) === 'hot'); };
+
+/* heat ramp: neutral steps until 70 °C, then amber to ember */
+const RAMP = {
+  dark: [[38, [40, 41, 45]], [55, [58, 59, 64]], [70, [92, 92, 96]], [78, [176, 124, 54]], [86, [226, 150, 60]], [92, [236, 104, 62]], [97, [232, 72, 58]]],
+  light: [[38, [234, 234, 236]], [55, [214, 214, 218]], [70, [176, 176, 182]], [78, [222, 170, 96]], [86, [214, 132, 44]], [92, [208, 88, 40]], [97, [190, 52, 36]]]
+};
+function heatRGB(t) {
+  const r = RAMP[S.theme];
+  if (t <= r[0][0]) return `rgb(${r[0][1]})`;
+  for (let i = 1; i < r.length; i++) if (t <= r[i][0]) {
+    const [t0, a] = r[i - 1], [t1, b] = r[i], k = (t - t0) / (t1 - t0);
+    return `rgb(${a.map((x, j) => Math.round(x + (b[j] - x) * k))})`;
+  }
+  return `rgb(${r[r.length - 1][1]})`;
+}
+
+/* ---------- smooth monotone path (no overshoot below the axis) ---------- */
+function monotone(p) {
+  const n = p.length, m = new Array(n).fill(0), d = [];
+  for (let i = 0; i < n - 1; i++) d.push((p[i + 1][1] - p[i][1]) / (p[i + 1][0] - p[i][0]));
+  m[0] = d[0]; m[n - 1] = d[n - 2];
+  for (let i = 1; i < n - 1; i++) m[i] = d[i - 1] * d[i] <= 0 ? 0 : 3 * (d[i - 1] + d[i]) / ((2 * d[i] + d[i - 1]) / d[i - 1] + (d[i] + 2 * d[i - 1]) / d[i]) ;
+  let s = `M${p[0][0].toFixed(1)},${p[0][1].toFixed(1)}`;
+  for (let i = 0; i < n - 1; i++) {
+    const h = (p[i + 1][0] - p[i][0]) / 3;
+    s += `C${(p[i][0] + h).toFixed(1)},${(p[i][1] + m[i] * h).toFixed(1)} ${(p[i + 1][0] - h).toFixed(1)},${(p[i + 1][1] - m[i + 1] * h).toFixed(1)} ${p[i + 1][0].toFixed(1)},${p[i + 1][1].toFixed(1)}`;
+  }
+  return s;
+}
+
+/* ---------- render: trace ---------- */
+const TW = 328, Y0 = 92, HD = 74, HU = 30, STEP = TW / (N - 2);
+function shift(el, dx, dur) {
+  if (reduce.matches || dur <= 0) { el.style.transform = ''; return; }
+  el.style.transition = 'none';
+  el.style.transform = `translateX(${dx}px)`;
+  el.getBoundingClientRect();
+  el.style.transition = `transform ${dur}ms var(--ease)`;
+  el.style.transform = 'translateX(0)';
+}
+function setY(el, y, dur) {
+  el.style.transition = reduce.matches ? 'none' : `transform ${dur}ms var(--ease)`;
+  el.style.transform = `translateY(${y.toFixed(1)}px)`;
+}
+function renderTrace(dur) {
+  const sd = niceScale(Math.max(...H.down, 16 * KB)), su = niceScale(Math.max(...H.up, 16 * KB));
+  const pd = H.down.map((v, i) => [(i - 1) * STEP, Y0 - Math.min(1, v / sd.bytes) * HD]);
+  const pu = H.up.map((v, i) => [(i - 1) * STEP, Y0 + Math.min(1, v / su.bytes) * HU]);
+  const ld = monotone(pd), lu = monotone(pu);
+  const x0 = pd[0][0].toFixed(1), x1 = pd[N - 1][0].toFixed(1);
+  $('#dLine').setAttribute('d', ld); $('#dArea').setAttribute('d', `${ld}L${x1},${Y0}L${x0},${Y0}Z`);
+  $('#uLine').setAttribute('d', lu); $('#uArea').setAttribute('d', `${lu}L${x1},${Y0}L${x0},${Y0}Z`);
+  $('#dMax').textContent = sd.label; $('#uMax').textContent = su.label;
+  shift($('#trG'), STEP, dur);
+  setY($('#dTick'), pd[N - 1][1], dur); setY($('#uTick'), pu[N - 1][1], dur);
+}
+
+/* ---------- render: heat ribbon ---------- */
+const RX = 36, RW = 252, CW = RW / (N - 1);
+const rbG = $('#rbG'), cells = { cpuT: [], gpuT: [] };
+(function buildRibbon() {
+  const ns = 'http://www.w3.org/2000/svg';
+  [['cpuT', 0], ['gpuT', 16]].forEach(([k, y]) => {
+    for (let i = 0; i < N; i++) {
+      const r = document.createElementNS(ns, 'rect');
+      r.setAttribute('x', (RX + (i - 1) * CW).toFixed(2)); r.setAttribute('y', y);
+      r.setAttribute('width', (CW + .4).toFixed(2)); r.setAttribute('height', 12);
+      rbG.appendChild(r); cells[k].push(r);
+    }
+  });
+})();
+function renderRibbon(dur) {
+  for (const k of ['cpuT', 'gpuT']) H[k].forEach((t, i) => {
+    const r = cells[k][i];
+    if (t == null) { r.setAttribute('fill', 'var(--track)'); r.setAttribute('fill-opacity', '.5'); }
+    else { r.setAttribute('fill', heatRGB(t)); r.removeAttribute('fill-opacity'); }
+  });
+  const c = $('#rbCpu'), g = $('#rbGpu');
+  c.textContent = Math.round(D.cpuT) + '°'; setHeat(c, D.cpuT);
+  g.textContent = D.gpuT == null ? 'off' : Math.round(D.gpuT) + '°'; setHeat(g, D.gpuT);
+  shift(rbG, CW, dur);
+}
+
+/* ---------- render: widget, menu, overlay ---------- */
+const setV = (el, v) => el.style.setProperty('--v', clamp(v / 100, 0, 1).toFixed(3));
+function vals() {
+  return {
+    cpu: { v: D.cpu, t: D.cpuT },
+    gpu: { v: D.gpu, t: D.gpuT, asleep: D.gpuT == null },
+    ram: { v: D.ram, used: D.ram / 100 * 31 },
+    disk: { v: D.disk },
+    igpu: { v: D.intel }
+  };
+}
+function render(dur = 300) {
+  const V = vals();
+  const [dv, du] = speed(D.down), [uv, uu] = speed(D.up);
+  $('#wDown').textContent = dv; $('#wDownU').textContent = du;
+  $('#wUp').textContent = uv; $('#wUpU').textContent = uu;
+  $('#sm').style.setProperty('--vw', VW[S.unit]);
+
+  $$('#wStats .st').forEach(el => {
+    const k = el.dataset.k, x = V[k];
+    const asleep = !!x.asleep;
+    el.classList.toggle('asleep', asleep);
+    $('.vl', el).textContent = asleep ? '—' : Math.round(x.v) + '%';
+    const sc = $('.scale', el); setV(sc, x.v); sc.classList.toggle('off', asleep);
+    const tp = $('.tp', el);
+    if (tp) { tp.textContent = x.t == null ? '' : Math.round(x.t) + '°'; setHeat(tp, x.t); }
+  });
+
+  // menu
+  $('#mDown').textContent = dv; $('#mDownU').textContent = du;
+  $('#mUp').textContent = uv; $('#mUpU').textContent = uu;
+  $('#tdDown').textContent = size(D.tDown); $('#tdUp').textContent = size(D.tUp);
+  $$('.mrow').forEach(el => {
+    const k = el.dataset.k, x = V[k], nv = $('.nv', el), dt = $('.dt', el), sc = $('.scale', el);
+    setV(sc, x.v); sc.classList.toggle('off', !!x.asleep);
+    nv.textContent = x.asleep ? '—' : Math.round(x.v) + '%';
+    if (k === 'cpu') { dt.textContent = Math.round(x.t) + ' °C'; setHeat(dt, x.t); }
+    if (k === 'gpu') { dt.textContent = x.asleep ? 'Asleep' : Math.round(x.t) + ' °C'; setHeat(dt, x.t); }
+    if (k === 'ram') dt.textContent = `${x.used.toFixed(1)} GB of 31.0 GB`;
+    if (k === 'disk') dt.textContent = `${(D.free / GB).toFixed(1)} GB free of ${(D.total / GB).toFixed(1)} GB`;
+  });
+  renderTrace(dur); renderRibbon(dur);
+
+  // overlay
+  $$('#ov .ovr').forEach(el => {
+    const k = el.dataset.k, x = V[k], sc = $('.scale', el);
+    el.classList.toggle('asleep', !!x.asleep);
+    $('.ovv', el).textContent = x.asleep ? '—' : Math.round(x.v) + '%';
+    setV(sc, x.v); sc.classList.toggle('off', !!x.asleep);
+    const t = $('.ovt', el);
+    if (t) { t.textContent = x.asleep ? 'asleep' : Math.round(x.t) + '°'; setHeat(t, x.t); }
+    if (k === 'ram') $('.ovd', el).textContent = x.used.toFixed(1) + ' GB';
+    if (k === 'disk') $('.ovd', el).textContent = (D.free / GB).toFixed(1) + ' GB free';
+  });
+  $('#miniV').textContent = Math.round(D.cpu) + '%';
+  const mt = $('#miniT'); mt.textContent = Math.round(D.cpuT) + '°'; setHeat(mt, D.cpuT);
+}
+
+/* ---------- ticking at the refresh rate ---------- */
+let timer;
+const interval = () => (S.refresh === 'custom' ? clamp(+S.custom || 1, .25, 10) : +S.refresh) * 1000;
+function loop() {
+  clearTimeout(timer);
+  const ms = interval();
+  timer = setTimeout(() => {
+    step(ms / 1000); record();
+    render(Math.min(300, ms * .8));
+    loop();
+  }, ms);
+}
+
+/* ---------- settings + layout state ---------- */
+function applySettings() {
+  stage.classList.toggle('light', S.theme === 'light');
+  // taskbar stats
+  $('#wStats').classList.toggle('hide', !S.stats); $('#wDiv').classList.toggle('hide', !S.stats);
+  $('#sm').classList.toggle('no-temps', !S.temps); $('#sm').classList.toggle('no-bars', !S.bars);
+  // switches
+  $$('.sw').forEach(b => b.setAttribute('aria-checked', String(!!S[b.dataset.key])));
+  $$('.srow[data-parent]').forEach(r => {
+    const p = r.dataset.parent, on = p === 'overlay' ? S.stats && S.overlay : S[p];
+    r.classList.toggle('dis', !on);
+    $$('button, input', r).forEach(i => i.disabled = !on);
+  });
+  $$('.seg').forEach(g => $$('button', g).forEach(b => b.setAttribute('aria-pressed', String(String(S[g.dataset.key]) === b.dataset.val))));
+  $('#customBox').classList.toggle('off', S.refresh !== 'custom');
+  const op = $('#opRange'); op.value = S.opacity; op.style.setProperty('--p', ((S.opacity - 20) / 80 * 100) + '%');
+  $('#opOut').textContent = S.opacity + '%';
+  // overlay
+  const show = S.stats && S.overlay;
+  $('#ovWrap').classList.toggle('shown', show);
+  const ov = $('#ov');
+  ov.classList.toggle('mini', S.mini); ov.classList.toggle('peek', S.mini && S.peek);
+  ov.classList.toggle('no-temps', !S.temps); ov.classList.toggle('no-bars', !S.bars);
+  ov.style.setProperty('--op', S.opacity / 100);
+  ov.style.fontSize = S.fs + 'px';
+  $('#ovBtn').innerHTML = S.mini
+    ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>'
+    : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>';
+  $('#ovBtn').setAttribute('aria-label', S.mini ? 'Full view' : 'Miniature');
+  const rs = S.refresh === 'custom' ? S.custom : S.refresh;
+  $('#ovEvery').textContent = `every ${rs} s`;
+  measureOverlay(); placeOverlay();
+  // position slot
+  const slot = { left: '#slotLeft', center: '#slotCenter', right: '#slotRight' }[S.position];
+  if ($('#sm').parentElement !== $(slot)) $(slot).appendChild($('#sm'));
+  $('#sm').classList.toggle('active', S.menu);
+  // card
+  const pressed = { menu: S.menu, overlay: show && !S.mini, mini: show && S.mini, stats: S.stats, light: S.theme === 'light' };
+  $$('.ctrl button').forEach(b => b.setAttribute('aria-pressed', String(!!pressed[b.dataset.c])));
+  if (S.menu) placeMenu();
+}
+
+/* ---------- menu ---------- */
+const menu = $('#menu');
+function pageH(p) { return $(p === 'read' ? '#pgRead' : '#pgSet').offsetHeight; }
+function placeMenu() {
+  const w = $('#sm').getBoundingClientRect(), r = stage.getBoundingClientRect();
+  const cx = (w.left + w.width / 2 - r.left) / scale;
+  const left = clamp(cx - 180, 8, SCREEN_W - 8 - 360);
+  menu.style.left = left + 'px';
+  menu.style.setProperty('--ox', (cx - left) + 'px');
+}
+function setMenu(open) {
+  S.menu = open;
+  if (open) { setPage('read', true); placeMenu(); }
+  menu.classList.toggle('open', open);
+  applySettings();
+}
+function setPage(p, instant) {
+  S.page = p;
+  const read = $('#pgRead'), set = $('#pgSet');
+  read.classList.toggle('out-l', p !== 'read');
+  set.classList.toggle('out-r', p !== 'set');
+  if (instant) { const t = menu.style.transition; menu.style.transition = 'none'; menu.style.height = pageH(p) + 'px'; menu.getBoundingClientRect(); menu.style.transition = t; }
+  else menu.style.height = pageH(p) + 'px';
+}
+$('#sm').addEventListener('click', () => setMenu(!S.menu));
+$('#sm').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setMenu(!S.menu); } });
+$('#toSettings').addEventListener('click', () => setPage('set'));
+$('#toRead').addEventListener('click', () => setPage('read'));
+stage.addEventListener('pointerdown', e => { if (S.menu && !menu.contains(e.target) && !$('#sm').contains(e.target)) setMenu(false); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && S.menu) setMenu(false); });
+
+$$('.sw').forEach(b => b.addEventListener('click', () => {
+  const k = b.dataset.key; S[k] = !S[k];
+  if (k === 'mini') { S.peek = false; }
+  applySettings();
+}));
+$$('.seg').forEach(g => g.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const k = g.dataset.key;
+  if (k === 'position' && S.position !== b.dataset.val) { movePosition(b.dataset.val); return; }
+  S[k] = b.dataset.val; applySettings();
+  if (k === 'unit') render(0);
+  if (k === 'refresh') loop();
+}));
+$('#customIn').addEventListener('change', e => { S.custom = clamp(+e.target.value || 1, .25, 10); e.target.value = S.custom; applySettings(); loop(); });
+$('#opRange').addEventListener('input', e => { S.opacity = +e.target.value; applySettings(); });
+
+function movePosition(p) {
+  const sm = $('#sm');
+  if (reduce.matches) { S.position = p; applySettings(); return; }
+  sm.classList.add('moving');
+  setTimeout(() => { S.position = p; applySettings(); requestAnimationFrame(() => sm.classList.remove('moving')); }, 120);
+}
+
+/* ---------- overlay: drag, resize, miniature ---------- */
+const ovWrap = $('#ovWrap'), ov = $('#ov');
+let fh = 14;
+function measureOverlay() {
+  fh = $('.full', ov).offsetHeight / S.fs;
+  ov.style.setProperty('--fh', fh.toFixed(3) + 'em');
+}
+function placeOverlay() {
+  const w = 17 * S.fs, h = fh * S.fs;
+  S.ovX = clamp(S.ovX, 4, SCREEN_W - 4 - w);
+  S.ovY = clamp(S.ovY, 4, SCREEN_H - 4 - h);
+  ovWrap.style.left = S.ovX + 'px'; ovWrap.style.top = S.ovY + 'px';
+}
+let leaveT, enterT;
+function setPeek(v) { if (S.peek === v) return; S.peek = v; ov.classList.toggle('peek', S.mini && v); }
+ov.addEventListener('pointerenter', () => {
+  clearTimeout(leaveT);
+  if (S.mini && !S.peekBlock) { clearTimeout(enterT); enterT = setTimeout(() => setPeek(true), 60); }
+});
+ov.addEventListener('pointerleave', () => {
+  clearTimeout(enterT); S.peekBlock = false;
+  if (drag) return;
+  leaveT = setTimeout(() => setPeek(false), 240);
+});
+$('#ovBtn').addEventListener('click', () => {
+  S.mini = !S.mini;
+  S.peek = false; S.peekBlock = S.mini; // shrinking under the cursor must not reopen it at once
+  applySettings();
+});
+let drag = null;
+function startDrag(e, kind) {
+  if (e.button !== 0) return;
+  e.preventDefault(); e.stopPropagation();
+  const p = toStage(e);
+  drag = { kind, x: p.x, y: p.y, ox: S.ovX, oy: S.ovY, fs: S.fs, el: e.currentTarget };
+  e.currentTarget.setPointerCapture(e.pointerId);
+  ov.classList.add(kind === 'move' ? 'dragging' : 'resizing');
+}
+function moveDrag(e) {
+  if (!drag) return;
+  const p = toStage(e), dx = p.x - drag.x, dy = p.y - drag.y;
+  if (drag.kind === 'move') { S.ovX = drag.ox + dx; S.ovY = drag.oy + dy; placeOverlay(); }
+  else {
+    const w0 = 17 * drag.fs, d = (dx + dy * (w0 / (fh * drag.fs))) / 2;
+    S.fs = clamp(drag.fs * (w0 + d) / w0, 10, 20);
+    ov.style.fontSize = S.fs + 'px'; measureOverlay(); placeOverlay();
+  }
+}
+function endDrag(e) {
+  if (!drag) return;
+  ov.classList.remove('dragging', 'resizing');
+  if (!ov.contains(document.elementFromPoint(e.clientX, e.clientY))) leaveT = setTimeout(() => setPeek(false), 240);
+  drag = null;
+}
+[$('.skin', ov), $('.full', ov)].forEach(el => {
+  el.addEventListener('pointerdown', e => startDrag(e, 'move'));
+  el.addEventListener('pointermove', moveDrag); el.addEventListener('pointerup', endDrag); el.addEventListener('pointercancel', endDrag);
+});
+const grip = $('#grip');
+grip.addEventListener('pointerdown', e => startDrag(e, 'resize'));
+grip.addEventListener('pointermove', moveDrag); grip.addEventListener('pointerup', endDrag); grip.addEventListener('pointercancel', endDrag);
+
+/* ---------- concept card ---------- */
+$('#cardToggle').addEventListener('click', () => {
+  const c = $('#card'), closed = c.classList.toggle('closed');
+  $('#cardToggle').textContent = closed ? 'Show' : 'Hide';
+  $('#cardToggle').setAttribute('aria-expanded', String(!closed));
+});
+$$('.ctrl button').forEach(b => b.addEventListener('click', () => {
+  const c = b.dataset.c;
+  if (c === 'menu') return setMenu(!S.menu);
+  if (c === 'overlay') { const on = S.stats && S.overlay && !S.mini; S.stats = true; S.overlay = !on; S.mini = false; }
+  if (c === 'mini') { const on = S.stats && S.overlay && S.mini; S.stats = true; S.overlay = true; S.mini = !on; S.peek = false; }
+  if (c === 'stats') S.stats = !S.stats;
+  if (c === 'light') S.theme = S.theme === 'light' ? 'dark' : 'light';
+  applySettings(); render(0);
+}));
+
+/* ---------- clock ---------- */
+function clock() {
+  const d = new Date();
+  $('#clkT').textContent = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  $('#clkD').textContent = d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+}
+clock(); setInterval(clock, 10000);
+
+/* ---------- URL hash states: #menu #settings #overlay #mini #peek #light #nocard ---------- */
+function applyHash() {
+  const h = location.hash.slice(1).split(',').filter(Boolean);
+  if (!h.length) return;
+  stage.classList.add('no-anim');
+  S.theme = h.includes('light') ? 'light' : 'dark';
+  if (h.includes('overlay') || h.includes('mini') || h.includes('peek')) { S.stats = true; S.overlay = true; S.mini = h.includes('mini') || h.includes('peek'); S.peek = h.includes('peek'); }
+  if (h.includes('nostats')) S.stats = false;
+  ['left', 'center', 'right'].forEach(p => { if (h.includes(p)) S.position = p; });
+  if (h.includes('nocard')) { $('#card').classList.add('closed'); $('#cardToggle').textContent = 'Show'; }
+  applySettings(); render(0);
+  setMenu(h.includes('menu') || h.includes('settings'));
+  if (h.includes('settings')) setPage('set', true);
+  stage.getBoundingClientRect();
+  requestAnimationFrame(() => requestAnimationFrame(() => stage.classList.remove('no-anim')));
+}
+addEventListener('hashchange', applyHash);
+
+applySettings(); render(0);
+setPage('read', true);
+applyHash();
+loop();
+})();
+</script>
+</body>
+</html>
