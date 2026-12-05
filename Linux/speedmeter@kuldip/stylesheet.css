@@ -201,6 +201,8 @@
 .sm-row-line { height: 20px; spacing: 12px; }
 .sm-row-name { font-weight: 500; color: #ececee; }
 .sm-row-value { color: #ececee; font-feature-settings: "tnum"; }
+.sm-row-meta { font-size: 11px; color: #85858b; margin-top: 1px; }
+.sm-light .sm-row-meta { color: #737373; }
 
 .sm-ribbon {
   width: 344px;

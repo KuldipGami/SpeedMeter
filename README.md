@@ -17,7 +17,9 @@ any metric; keep a floating overlay anywhere on screen.
   and 0–100 % bars (each optional). Numbers never jump around.
 - **Menu** — pick the graph: *Network* (download above the line, upload below),
   *CPU*, *GPU*, *RAM*, *Disk* or *Temp*; today's totals (reset at midnight);
-  per-GPU usage; a heat ribbon of CPU/GPU temperature over the last minute.
+  per-GPU usage; **every disk** (internal NVMe, USB sticks, external SSDs) with
+  live read/write speed, free space and how busy it is; a heat ribbon of
+  CPU/GPU temperature over the last minute.
 - **Floating overlay** — drag or throw it anywhere (it rubber-bands at screen
   edges), resize from its corner, set its opacity, fold it into a **miniature**
   that opens while you hover it, close it with ×. Independent of the taskbar.
@@ -39,7 +41,7 @@ See [Releases](../../releases):
 | | |
 |---|---|
 | **Linux** | `SpeedMeterSetup.sh` → `bash SpeedMeterSetup.sh`, then log out and back in. GNOME 46–50. [More](Linux/README.md) |
-| **Windows** | `SpeedMeter.exe` — one self-contained file, just run it. [More](Windows/README.md) |
+| **Windows** | `SpeedMeter.exe` — one self-contained file, just run it. [More](windows/README.md) |
 
 On Windows the exact CPU temperature needs the free PawnIO driver
 (`winget install namazso.PawnIO`); everything else works without it.
@@ -48,12 +50,12 @@ On Windows the exact CPU temperature needs the free PawnIO driver
 
 ```
 Linux/     GNOME Shell extension (JavaScript, St/Clutter) + installer scripts
-Windows/   Windows app (C# / .NET 8 WPF, no XAML) + build script
+windows/   Windows app (C# / .NET 8 WPF, no XAML) + build script
 design/    the interactive design mockups the UI was chosen from
 docs/      screenshots
 ```
 
-Build: `Linux/build.sh` and `Windows/build.sh` (needs the .NET 8 SDK; builds
+Build: `Linux/build.sh` and `windows/build.sh` (needs the .NET 8 SDK; builds
 on Linux too).
 
 ## Design
