@@ -19,7 +19,7 @@ public sealed class MenuWindow : Window
 {
     const double Shadow = 28, CardWidth = 376;
 
-    sealed record Row(TextBlock Name, TextBlock Value, ScaleBar Bar);
+    sealed record Row(TextBlock Name, TextBlock Value, ScaleBar Bar, TextBlock? Meta = null);
 
     readonly AppController _app;
     readonly Border _card;
@@ -40,7 +40,10 @@ public sealed class MenuWindow : Window
     Segmented _graphSeg = null!;
     TraceChart _trace = null!;
     TextBlock _todayDown = null!, _todayUp = null!, _heatNote = null!;
-    Row _cpuRow = null!, _ramRow = null!, _diskRow = null!;
+    Row _cpuRow = null!, _ramRow = null!;
+    StackPanel _diskRows = null!;
+    readonly List<Row> _diskRowList = new();
+    string? _diskKey;
     StackPanel _gpuRows = null!;
     readonly List<Row> _gpuRowList = new();
     HeatRibbon _ribbon = null!;
@@ -174,7 +177,8 @@ public sealed class MenuWindow : Window
         R(text, Format.Heat(c) switch { 2 => "Hot", 1 => "Warm", _ => normal });
 
     // One line (name left, values right) over a full-width scale.
-    static Row MakeRow(Panel parent, string name)
+    // withMeta: a small second line under the name (a disk's free space).
+    static Row MakeRow(Panel parent, string name, bool withMeta = false)
     {
         var n = Ui.Text(name, 13, "T1", weight: FontWeights.Medium);
         n.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -183,9 +187,16 @@ public sealed class MenuWindow : Window
         var bar = new ScaleBar(9, 3) { Margin = new Thickness(0, 4, 0, 0) };
         var row = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
         row.Children.Add(Spread(n, v, 20));
+        TextBlock? meta = null;
+        if (withMeta)
+        {
+            meta = Ui.Text("", 11, "T3");
+            meta.Margin = new Thickness(0, 1, 0, 0);
+            row.Children.Add(meta);
+        }
         row.Children.Add(bar);
         parent.Children.Add(row);
-        return new Row(n, v, bar);
+        return new Row(n, v, bar, meta);
     }
 
     static TextBlock SectionHead(string text) => Ui.Text(text, 13, "T2");
@@ -241,11 +252,14 @@ public sealed class MenuWindow : Window
         var rows = new StackPanel { Margin = new Thickness(0, 4, 0, 0) };
         _cpuRow = MakeRow(rows, "CPU");
         _ramRow = MakeRow(rows, "Memory");
-        _diskRow = MakeRow(rows, "Disk");
         page.Children.Add(rows);
         page.Children.Add(SectionHead("Graphics").Also(t => t.Margin = new Thickness(0, 4, 0, 0)));
         _gpuRows = new StackPanel { Margin = new Thickness(0, 4, 0, 0) };
         page.Children.Add(_gpuRows);
+        // One row per physical disk (internal, USB sticks, external SSDs), live.
+        page.Children.Add(SectionHead("Disks").Also(t => t.Margin = new Thickness(0, 4, 0, 0)));
+        _diskRows = new StackPanel { Margin = new Thickness(0, 4, 0, 0) };
+        page.Children.Add(_diskRows);
 
         page.Children.Add(Sep().Also(s => s.Margin = new Thickness(0, 8, 0, 16)));
         page.Children.Add(Spread(SectionHead("Heat, last minute"), Ui.Text("colour starts at 70 °C", 11, "T3", mono: true), 20));
@@ -645,6 +659,58 @@ public sealed class MenuWindow : Window
         _upNum.HeatFg(rightHeat, "T1");
     }
 
+    // Disks: name, read and write speed, free space, and how busy each one is.
+    void UpdateDisks(Snapshot s, int ms)
+    {
+        string key = s.Disks.Count == 0 ? "none" : string.Join(",", s.Disks.Select(d => d.Id));
+        if (key != _diskKey)
+        {
+            _diskKey = key;
+            _diskRows.Children.Clear();
+            _diskRowList.Clear();
+            for (int i = 0; i < Math.Max(1, s.Disks.Count); i++)
+                _diskRowList.Add(MakeRow(_diskRows, "", withMeta: true));
+        }
+        if (s.Disks.Count == 0)
+        {
+            var r = _diskRowList[0];
+            r.Name.Text = "Disk";
+            if (s.DiskFree is double free)
+            {
+                SetInlines(r.Value, R($"{Math.Round(s.DiskPct)}%", "T1"), R(" busy", "T2"));
+                r.Meta!.Text = $"{Format.Gb(free)} GB free of {Format.Gb(s.DiskTotal ?? 0)} GB · system";
+            }
+            else
+            {
+                SetInlines(r.Value, R("not available", "T3"));
+                r.Meta!.Text = "";
+            }
+            r.Meta.Visibility = r.Meta.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            r.Bar.Set(s.DiskPct, ms);
+            return;
+        }
+        string Speed(double bps)
+        {
+            var (num, unit) = Format.Speed(bps, SpeedUnit.AutoBytes);
+            return $"{num} {unit}";
+        }
+        for (int i = 0; i < s.Disks.Count; i++)
+        {
+            var d = s.Disks[i];
+            var r = _diskRowList[i];
+            r.Name.Text = d.Name;
+            SetInlines(r.Value, R("R ", "T3"), R(Speed(d.ReadBps), "T1"), R("  ·  ", "T2"), R("W ", "T3"), R(Speed(d.WriteBps), "T1"));
+            var meta = new List<string> { d.Free is double f ? $"{Format.Gb(f)} GB free of {Format.Gb(d.Total ?? 0)} GB" : "no drive letter" };
+            if (d.Usb)
+                meta.Add("USB");
+            if (d.System)
+                meta.Add("system");
+            r.Meta!.Text = string.Join(" · ", meta);
+            r.Meta.Visibility = Visibility.Visible;
+            r.Bar.Set(d.BusyPct, ms);
+        }
+    }
+
     // Called every tick while open, and once when it opens.
     public void Update(Snapshot s, bool animate = true)
     {
@@ -663,11 +729,7 @@ public sealed class MenuWindow : Window
         _cpuRow.Bar.Set(s.CpuPct, ms);
         SetInlines(_ramRow.Value, R($"{Format.Gb(s.RamUsed)} GB", "T1"), R($" of {Format.Gb(s.RamTotal)} GB · ", "T2"), R(pct(s.RamPct), "T1"));
         _ramRow.Bar.Set(s.RamPct, ms);
-        if (s.DiskFree is double free)
-            SetInlines(_diskRow.Value, R(pct(s.DiskPct), "T1"), R($" · {Format.Gb(free)} GB free", "T2"));
-        else
-            SetInlines(_diskRow.Value, R(pct(s.DiskPct), "T1"));
-        _diskRow.Bar.Set(s.DiskPct, ms);
+        UpdateDisks(s, ms);
 
         int n = Math.Max(1, s.Gpus.Count);
         if (_gpuRowList.Count != n)

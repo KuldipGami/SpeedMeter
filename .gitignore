@@ -1,8 +1,8 @@
 # Build output
-Windows/SpeedMeter/bin/
-Windows/SpeedMeter/obj/
-Windows/publish/
-Windows/SpeedMeter.exe
+windows/SpeedMeter/bin/
+windows/SpeedMeter/obj/
+windows/publish/
+windows/SpeedMeter.exe
 Linux/dist/
 
 # Local backups

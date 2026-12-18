@@ -118,12 +118,17 @@ export class MenuView extends St.Widget {
         const rows = vbox('sm-rows');
         this._cpuRow = this._row(rows, 'CPU');
         this._ramRow = this._row(rows, 'Memory');
-        this._diskRow = this._row(rows, 'Disk');
         page.add_child(rows);
         page.add_child(this._sectionHead('Graphics', 'sm-shead-sub'));
         this._gpuRows = vbox('sm-rows');
         this._gpuRowList = [];
         page.add_child(this._gpuRows);
+        // One row per physical disk (internal, USB sticks, external SSDs), live.
+        page.add_child(this._sectionHead('Disks', 'sm-shead-sub'));
+        this._diskRows = vbox('sm-rows');
+        this._diskRowList = [];
+        this._diskKey = null;
+        page.add_child(this._diskRows);
 
         page.add_child(new St.Widget({style_class: 'sm-sep'}));
         page.add_child(this._sectionHead('Heat, last minute', '', 'colour starts at 70 °C'));
@@ -143,7 +148,8 @@ export class MenuView extends St.Widget {
     }
 
     // One line (name left, values right) over a full-width scale.
-    _row(parent, name) {
+    // withMeta: a small second line under the name (a disk's free space).
+    _row(parent, name, withMeta = false) {
         const row = vbox('sm-row');
         const line = hbox('sm-row-line');
         const nameLabel = label(name, 'sm-row-name', {x_expand: true});
@@ -152,10 +158,13 @@ export class MenuView extends St.Widget {
         line.add_child(nameLabel);
         line.add_child(value);
         row.add_child(line);
+        const meta = withMeta ? label('', 'sm-row-meta', {x_expand: true}) : null;
+        if (meta)
+            row.add_child(meta);
         const bar = new ScaleBar('sm-scale-menu');
         row.add_child(bar);
         parent.add_child(row);
-        return {row, name: nameLabel, value, bar};
+        return {row, name: nameLabel, value, meta, bar};
     }
 
     // ---------------- settings page ----------------
@@ -426,6 +435,47 @@ export class MenuView extends St.Widget {
         setHeatClass(this._upNum, rightHeat);
     }
 
+    // Disks: name, read and write speed, free space, and how busy each one is.
+    _updateDisks(disks, dur, pal) {
+        const key = disks.map(d => d.Id).join(',') || 'none';
+        if (key !== this._diskKey) {
+            this._diskKey = key;
+            this._diskRows.destroy_all_children();
+            this._diskRowList = [];
+            for (let i = 0; i < Math.max(1, disks.length); i++)
+                this._diskRowList.push(this._row(this._diskRows, '', true));
+        }
+        if (disks.length === 0) {
+            const r = this._diskRowList[0];
+            r.name.text = 'Disk';
+            r.value.clutter_text.set_markup(span('not available', pal.t3));
+            r.meta.text = '';
+            r.meta.visible = false;
+            r.bar.setValue(0, 0, true);
+            return;
+        }
+        const speed = bps => speedParts(bps, SpeedUnit.AutoBytes).join(' ');
+        const gb = b => (b / 1024 ** 3).toFixed(1);
+        disks.forEach((d, i) => {
+            const r = this._diskRowList[i];
+            r.name.text = d.Name;
+            r.value.clutter_text.set_markup(
+                `${span('R ', pal.t3)}${speed(d.ReadBps)}${span('  ·  ', pal.t2)}${span('W ', pal.t3)}${speed(d.WriteBps)}`);
+            const meta = [];
+            if (d.Free !== null)
+                meta.push(`${gb(d.Free)} GB free of ${gb(d.Total)} GB`);
+            else
+                meta.push('not mounted');
+            if (d.Usb)
+                meta.push('USB');
+            if (d.System)
+                meta.push('system');
+            r.meta.text = meta.join(' · ');
+            r.meta.visible = true;
+            r.bar.setValue(d.BusyPct, dur);
+        });
+    }
+
     // Called every tick while the menu is open, and once when it opens.
     update(animate = true) {
         const ext = this._ext;
@@ -451,10 +501,7 @@ export class MenuView extends St.Widget {
         this._ramRow.value.clutter_text.set_markup(
             `${gb(sys.RamUsed)} GB${span(` of ${gb(sys.RamTotal)} GB · `, pal.t2)}${pct(sys.RamPct)}`);
         this._ramRow.bar.setValue(sys.RamPct, dur);
-        const space = ext.diskSpace();
-        this._diskRow.value.clutter_text.set_markup(
-            `${pct(sys.DiskPct)}${space ? span(` · ${gb(space.Free)} GB free`, pal.t2) : ''}`);
-        this._diskRow.bar.setValue(sys.DiskPct, dur);
+        this._updateDisks(sys.Disks, dur, pal);
 
         if (this._gpuRowList.length !== Math.max(1, sys.Gpus.length)) {
             this._gpuRows.destroy_all_children();

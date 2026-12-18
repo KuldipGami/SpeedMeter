@@ -383,6 +383,7 @@ export class SystemMonitor {
         this.RamUsed = 0; // bytes
         this.RamTotal = 0;
         this.DiskPct = 0; // busiest physical disk, % of time doing I/O
+        this.Disks = []; // per disk: {Id, Name, Usb, ReadBps, WriteBps, BusyPct, Free, Total, System}
         this.GpuPct = null; // the discrete GPU if there is one; null if none can be read
         this.CpuTemp = null; // °C, null if there's no sensor
         this.GpuTemp = null; // same GPU as GpuPct
@@ -390,7 +391,10 @@ export class SystemMonitor {
         this._cpuTempFile = findCpuTempFile();
 
         this._cpu = null; // [busy, total] jiffies
-        this._disks = new Map(); // disk -> io_ticks (ms)
+        this._disks = new Map(); // disk -> [io_ticks (ms), sectors read, sectors written]
+        this._diskInfo = new Map(); // disk -> {Name, Usb}
+        this._diskSpace = new Map(); // disk -> {Free, Total, System}
+        this._diskSpaceTime = 0;
         this._diskTime = 0;
         this._physicalDisk = new Map();
         this._cancellable = new Gio.Cancellable();
@@ -456,19 +460,58 @@ export class SystemMonitor {
         const now = GLib.get_monotonic_time() / 1000;
         const dt = now - this._diskTime;
         this._diskTime = now;
+        if (now - this._diskSpaceTime > 5000) {
+            this._diskSpaceTime = now;
+            this._diskSpace = diskSpaceByDisk();
+        }
 
         let busiest = 0;
+        const disks = [];
+        const seen = new Set();
         for (const line of text.split('\n')) {
-            // "major minor name reads ... writes ... in_flight io_ticks ..."
+            // "major minor name reads merged sectors-read ms writes merged sectors-written ms in-flight io-ticks ..."
             const f = line.trim().split(/\s+/);
             if (f.length < 13 || !this._isPhysicalDisk(f[2]))
                 continue;
-            const ticks = Number(f[12]);
-            const prev = this._disks.get(f[2]);
-            if (prev !== undefined && dt > 0 && ticks >= prev)
-                busiest = Math.max(busiest, clampPct(100 * (ticks - prev) / dt));
-            this._disks.set(f[2], ticks);
+            const id = f[2];
+            if (Number(readText(`/sys/block/${id}/size`)) === 0)
+                continue; // an empty card reader slot
+            seen.add(id);
+            const cur = [Number(f[12]), Number(f[5]), Number(f[9])];
+            const prev = this._disks.get(id);
+            let busy = 0, read = 0, write = 0;
+            if (prev && dt > 0) {
+                const sec = dt / 1000;
+                if (cur[0] >= prev[0])
+                    busy = clampPct(100 * (cur[0] - prev[0]) / dt);
+                // diskstats counts 512-byte sectors whatever the hardware uses
+                if (cur[1] >= prev[1])
+                    read = (cur[1] - prev[1]) * 512 / sec;
+                if (cur[2] >= prev[2])
+                    write = (cur[2] - prev[2]) * 512 / sec;
+            }
+            this._disks.set(id, cur);
+            busiest = Math.max(busiest, busy);
+            let info = this._diskInfo.get(id);
+            if (!info) {
+                info = diskInfo(id);
+                this._diskInfo.set(id, info);
+            }
+            const space = this._diskSpace.get(id);
+            disks.push({
+                Id: id, Name: info.Name, Usb: info.Usb, ReadBps: read, WriteBps: write, BusyPct: busy,
+                Free: space?.Free ?? null, Total: space?.Total ?? null, System: Boolean(space?.System),
+            });
         }
+        for (const id of [...this._disks.keys()]) {
+            if (!seen.has(id)) {
+                this._disks.delete(id);
+                this._diskInfo.delete(id); // a different drive may come back under this name
+            }
+        }
+        // The disk with / first, then internal before USB, then by name.
+        disks.sort((a, b) => (b.System - a.System) || (a.Usb - b.Usb) || a.Id.localeCompare(b.Id));
+        this.Disks = disks;
         this.DiskPct = busiest;
     }
 
@@ -539,6 +582,60 @@ export class SystemMonitor {
     static formatTemp(c, unit = '°C') {
         return c === null ? '–' : `${Math.round(c)}${unit}`;
     }
+}
+
+// A disk's display name (model, with the vendor for USB drives) and whether
+// it's connected over USB.
+function diskInfo(id) {
+    const clean = t => (t ?? '').replace(/\s+/g, ' ').trim();
+    const model = clean(readText(`/sys/block/${id}/device/model`));
+    const vendor = clean(readText(`/sys/block/${id}/device/vendor`));
+    let usb = false;
+    try {
+        const target = Gio.File.new_for_path(`/sys/block/${id}`)
+            .query_info('standard::symlink-target', Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, null)
+            .get_symlink_target() ?? '';
+        usb = /\/usb\d*\//.test(target);
+    } catch {
+        // not a link: treat as internal
+    }
+    let name = model || id;
+    if (vendor && model && !model.toLowerCase().startsWith(vendor.toLowerCase()) && vendor !== 'ATA')
+        name = `${vendor} ${model}`;
+    return {Name: name, Usb: usb};
+}
+
+// Free / total space of each disk's mounted filesystems, and whether it holds /.
+function diskSpaceByDisk() {
+    const byDisk = new Map();
+    const text = readText('/proc/mounts');
+    if (!text)
+        return byDisk;
+    const disks = listDir('/sys/block');
+    const seenMounts = new Set();
+    for (const line of text.split('\n')) {
+        const [source, rawMount] = line.split(' ');
+        if (!source?.startsWith('/dev/') || !rawMount)
+            continue;
+        const part = source.slice(5);
+        // "/dev/nvme0n1p2" belongs to the disk that lists it under /sys/block/<disk>/
+        const disk = disks.find(d => part === d || (part.startsWith(d) && GLib.file_test(`/sys/block/${d}/${part}`, GLib.FileTest.EXISTS)));
+        if (!disk)
+            continue;
+        const mount = rawMount.replace(/\\([0-7]{3})/g, (m, o) => String.fromCharCode(parseInt(o, 8)));
+        if (seenMounts.has(`${disk}:${part}`))
+            continue; // the same partition mounted twice
+        seenMounts.add(`${disk}:${part}`);
+        const space = diskSpace(mount);
+        if (!space)
+            continue;
+        const entry = byDisk.get(disk) ?? {Free: 0, Total: 0, System: false};
+        entry.Free += space.Free;
+        entry.Total += space.Total;
+        entry.System ||= mount === '/';
+        byDisk.set(disk, entry);
+    }
+    return byDisk;
 }
 
 // Free / total space of the filesystem holding `path`, in bytes.

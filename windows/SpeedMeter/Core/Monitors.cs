@@ -15,6 +15,10 @@ namespace SpeedMeter.Core;
 
 public sealed record GpuReading(string Name, string Kind, double? Pct, double? Temp, bool Asleep);
 
+// One physical disk: internal NVMe/SATA, a USB stick, an external SSD.
+public sealed record DiskReading(string Id, string Name, bool Usb, double ReadBps, double WriteBps, double BusyPct,
+    double? Free, double? Total, bool System);
+
 // One reading of everything.
 public sealed class Snapshot
 {
@@ -27,7 +31,8 @@ public sealed class Snapshot
     public double? GpuPct, GpuTemp; // the discrete GPU if there is one
     public bool GpuAsleep;
     public List<GpuReading> Gpus = new();
-    public double? DiskFree, DiskTotal;
+    public double? DiskFree, DiskTotal; // the system drive
+    public List<DiskReading> Disks = new();
 }
 
 // The last minute of readings for the menu's chart and heat ribbon.
@@ -143,14 +148,31 @@ public sealed class SystemMonitor : IDisposable
 
     ulong _idle, _total;
     PerformanceCounter? _diskIdle;
+
+    // Per physical disk: Windows names the counter instances "0 C:", "1 D: E:"...
+    sealed class DiskCounters : IDisposable
+    {
+        public required string Instance;
+        public required PerformanceCounter Read, Write, Idle;
+        public string Name = "";
+        public bool Usb;
+        public string[] Letters = Array.Empty<string>();
+        public void Dispose()
+        {
+            Read.Dispose();
+            Write.Dispose();
+            Idle.Dispose();
+        }
+    }
+    List<DiskCounters> _disks = new();
+    DateTime _nextDiskScan = DateTime.MinValue;
+    readonly Dictionary<string, (double free, double total)> _letterSpace = new();
     Computer? _computer;
     readonly List<ISensor> _cpuTemps = new();
     readonly List<IHardware> _gpus = new();
     IHardware? _cpu;
     DateTime _nextWmi = DateTime.MinValue;
     double? _acpiTemp;
-    DateTime _nextSpace = DateTime.MinValue;
-    (double free, double total)? _space;
 
     public bool HasCpuSensor => _cpuTemps.Count > 0;
     public string? HardwareError { get; private set; }
@@ -226,33 +248,169 @@ public sealed class SystemMonitor : IDisposable
         s.RamPct = Math.Clamp(100.0 * s.RamUsed / s.RamTotal, 0, 100);
     }
 
+    static string SystemLetter => (Path.GetPathRoot(Environment.SystemDirectory) ?? "C:\\")[..2].ToUpperInvariant();
+
     void SampleDisk(Snapshot s)
     {
-        try
+        // Disks come and go (USB): look for new ones every 5 s, along with free space.
+        if (DateTime.UtcNow >= _nextDiskScan)
         {
-            if (_diskIdle != null)
-                s.DiskPct = Math.Clamp(100 - _diskIdle.NextValue(), 0, 100);
+            _nextDiskScan = DateTime.UtcNow.AddSeconds(5);
+            ScanDisks();
+            RefreshSpace();
         }
-        catch (Exception)
+
+        double busiest = 0;
+        foreach (var d in _disks)
         {
-            _diskIdle = null;
-        }
-        // Free space changes slowly; look it up every 5 s.
-        if (DateTime.UtcNow >= _nextSpace)
-        {
-            _nextSpace = DateTime.UtcNow.AddSeconds(5);
             try
             {
-                var d = new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory) ?? "C:\\");
-                _space = (d.AvailableFreeSpace, d.TotalSize);
+                double read = Math.Max(0, d.Read.NextValue());
+                double write = Math.Max(0, d.Write.NextValue());
+                double busy = Math.Clamp(100 - d.Idle.NextValue(), 0, 100);
+                busiest = Math.Max(busiest, busy);
+                double? free = null, total = null;
+                foreach (var l in d.Letters)
+                {
+                    if (_letterSpace.TryGetValue(l, out var sp))
+                    {
+                        free = (free ?? 0) + sp.free;
+                        total = (total ?? 0) + sp.total;
+                    }
+                }
+                s.Disks.Add(new DiskReading(d.Instance, d.Name, d.Usb, read, write, busy, free, total, d.Letters.Contains(SystemLetter)));
             }
             catch (Exception)
             {
-                _space = null;
+                _nextDiskScan = DateTime.MinValue; // the disk went away: rescan next time
             }
         }
-        s.DiskFree = _space?.free;
-        s.DiskTotal = _space?.total;
+        // The system disk first, internal before USB, then in Windows' order.
+        s.Disks.Sort((a, b) => a.System != b.System ? (a.System ? -1 : 1) : a.Usb != b.Usb ? (a.Usb ? 1 : -1) : string.CompareOrdinal(a.Id, b.Id));
+
+        if (_disks.Count > 0)
+        {
+            s.DiskPct = busiest;
+        }
+        else
+        {
+            try
+            {
+                if (_diskIdle != null)
+                    s.DiskPct = Math.Clamp(100 - _diskIdle.NextValue(), 0, 100);
+            }
+            catch (Exception)
+            {
+                _diskIdle = null;
+            }
+        }
+        if (_letterSpace.TryGetValue(SystemLetter, out var sys))
+        {
+            s.DiskFree = sys.free;
+            s.DiskTotal = sys.total;
+        }
+    }
+
+    void ScanDisks()
+    {
+        string[] instances;
+        try
+        {
+            instances = new PerformanceCounterCategory("PhysicalDisk").GetInstanceNames()
+                .Where(i => i != "_Total").OrderBy(i => i, StringComparer.Ordinal).ToArray();
+        }
+        catch (Exception)
+        {
+            return; // performance counters unavailable
+        }
+        if (instances.SequenceEqual(_disks.Select(d => d.Instance)))
+            return;
+
+        foreach (var d in _disks)
+            d.Dispose();
+        _disks = new List<DiskCounters>();
+        var models = DiskModels();
+        foreach (var inst in instances)
+        {
+            try
+            {
+                var d = new DiskCounters
+                {
+                    Instance = inst,
+                    Read = new PerformanceCounter("PhysicalDisk", "Disk Read Bytes/sec", inst, true),
+                    Write = new PerformanceCounter("PhysicalDisk", "Disk Write Bytes/sec", inst, true),
+                    Idle = new PerformanceCounter("PhysicalDisk", "% Idle Time", inst, true),
+                };
+                d.Read.NextValue();
+                d.Write.NextValue();
+                d.Idle.NextValue();
+                var parts = inst.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                d.Letters = parts.Skip(1).Select(p => p.ToUpperInvariant()).ToArray();
+                if (int.TryParse(parts[0], out int index) && models.TryGetValue(index, out var m))
+                {
+                    d.Name = m.model;
+                    d.Usb = m.usb;
+                }
+                else
+                {
+                    d.Name = d.Letters.Length > 0 ? $"Disk {string.Join(" ", d.Letters)}" : $"Disk {inst}";
+                }
+                _disks.Add(d);
+            }
+            catch (Exception)
+            {
+                // skip a disk whose counters won't open
+            }
+        }
+    }
+
+    // Disk number → (model, connected over USB), from WMI.
+    static Dictionary<int, (string model, bool usb)> DiskModels()
+    {
+        var map = new Dictionary<int, (string, bool)>();
+        try
+        {
+            using var q = new ManagementObjectSearcher("SELECT Index, Model, InterfaceType, MediaType, PNPDeviceID FROM Win32_DiskDrive");
+            foreach (ManagementObject o in q.Get())
+            {
+                int index = Convert.ToInt32(o["Index"]);
+                string model = (o["Model"] as string ?? "").Trim();
+                string iface = o["InterfaceType"] as string ?? "";
+                string media = o["MediaType"] as string ?? "";
+                string pnp = o["PNPDeviceID"] as string ?? "";
+                bool usb = iface.Equals("USB", StringComparison.OrdinalIgnoreCase) || pnp.StartsWith("USBSTOR", StringComparison.OrdinalIgnoreCase)
+                    || media.Contains("External", StringComparison.OrdinalIgnoreCase) || media.Contains("Removable", StringComparison.OrdinalIgnoreCase);
+                // Windows adds " USB Device" / " SCSI Disk Device" to many names.
+                foreach (var suffix in new[] { " USB Device", " SCSI Disk Device" })
+                {
+                    if (model.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                        model = model[..^suffix.Length];
+                }
+                map[index] = (model.Length > 0 ? model : $"Disk {index}", usb);
+            }
+        }
+        catch (Exception)
+        {
+            // WMI unavailable: disks keep their drive-letter names
+        }
+        return map;
+    }
+
+    void RefreshSpace()
+    {
+        _letterSpace.Clear();
+        try
+        {
+            foreach (var drive in DriveInfo.GetDrives())
+            {
+                if (!drive.IsReady || drive.DriveType is DriveType.Network or DriveType.CDRom or DriveType.Ram)
+                    continue;
+                _letterSpace[drive.Name[..2].ToUpperInvariant()] = (drive.AvailableFreeSpace, drive.TotalSize);
+            }
+        }
+        catch (Exception)
+        {
+        }
     }
 
     void SampleSensors(Snapshot s)
@@ -341,6 +499,8 @@ public sealed class SystemMonitor : IDisposable
     {
         try { _computer?.Close(); } catch (Exception) { }
         _diskIdle?.Dispose();
+        foreach (var d in _disks)
+            d.Dispose();
     }
 }
 
