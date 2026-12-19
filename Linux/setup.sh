@@ -7,7 +7,7 @@
 set -euo pipefail
 
 NAME=SpeedMeter
-VERSION=2.0.0
+VERSION=2.1.0
 UUID=speedmeter@kuldip
 EXT_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/$UUID"
 DATA_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/$NAME"
