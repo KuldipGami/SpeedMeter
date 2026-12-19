@@ -1,0 +1,64 @@
+# Push a tag like v2.1.0 and GitHub builds SpeedMeter.exe (on Windows) and the
+# Linux installer, then publishes them as a release people can download.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to release, e.g. v2.1.0"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Build SpeedMeter.exe
+        run: dotnet publish windows/SpeedMeter -c Release -r win-x64 -o windows/publish
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: windows/publish/SpeedMeter.exe
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the installer and extension zip
+        run: bash Linux/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: |
+            Linux/dist/SpeedMeterSetup.sh
+            Linux/dist/speedmeter@kuldip.shell-extension.zip
+
+  release:
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish the release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          name: SpeedMeter ${{ inputs.tag || github.ref_name }}
+          body_path: .github/release-notes.md
+          make_latest: true
+          files: |
+            dist/SpeedMeter.exe
+            dist/SpeedMeterSetup.sh
+            dist/speedmeter@kuldip.shell-extension.zip
