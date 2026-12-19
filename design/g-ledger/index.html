@@ -11,7 +11,7 @@
   --m-ease:cubic-bezier(.4,0,.2,1); --m-state:180ms; --m-close:120ms;
   color-scheme:light;
   --page:#e8e6e0; --desk:#d6d3ca; --paper:#f7f6f2; --raise:#ffffff;
-  --ink:#191b1a; --ink2:#454a48; --ink3:#666c69; --line:rgba(25,27,26,.12); --line2:rgba(25,27,26,.07);
+  --ink:#191b1a; --ink2:#454a48; --ink3:#5c625f; --line:rgba(25,27,26,.12); --line2:rgba(25,27,26,.07);
   --accent:#146b55; --accent-fill:rgba(20,107,85,.16); --tint:rgba(20,107,85,.09); --tint2:rgba(20,107,85,.16);
   --bar:#efeee9; --bar-ink:#1d1f1e; --focus:#1f6fd1; --warn:#9a3b12;
 }
@@ -44,7 +44,7 @@ button,select,input{font:inherit;color:inherit}
 
 /* Desktop stage */
 .stage{position:relative;height:780px;background:var(--desk);border-radius:10px;overflow:hidden;box-shadow:0 0 0 1px var(--line)}
-.stage-note{position:absolute;font-size:13px;color:var(--ink3);margin:0}
+.stage-note{position:absolute;font-size:13px;color:var(--ink2);margin:0}
 
 /* Taskbar */
 .taskbar{position:absolute;left:0;right:0;bottom:0;height:48px;background:var(--bar);color:var(--bar-ink);display:flex;align-items:center;gap:4px;padding:0 10px;box-shadow:0 -1px 0 var(--line)}
@@ -94,7 +94,7 @@ button,select,input{font:inherit;color:inherit}
 .tbtn:hover{background:var(--tint)}
 
 /* The ledger table */
-.ledger{border-collapse:collapse;inline-size:100%;table-layout:fixed;font-size:13px}
+.ledger{border-collapse:collapse;inline-size:100%;min-inline-size:400px;table-layout:fixed;font-size:13px}
 .ledger caption{position:sticky;inset-inline-start:0;inline-size:100cqi;text-align:start}
 .ledger thead th{position:sticky;top:0;z-index:3;background:var(--paper);font-size:12px;font-weight:500;color:var(--ink3);padding:4px 6px 5px;box-shadow:0 1px 0 var(--line);text-align:end;white-space:nowrap}
 .ledger thead th:first-child{text-align:start;padding-left:16px}
@@ -124,7 +124,7 @@ tr.row td.state{color:var(--ink3);text-align:end;white-space:nowrap}
 tr.row td.state.zeroish{color:var(--ink)}
 tr.row td.spark{padding:0 12px 0 8px;vertical-align:middle}
 tr.row td.spark svg{display:block;width:100%;height:20px}
-tr.row td.spark small{font-size:12px;color:var(--ink3);display:block;text-align:end}
+tr.row td.spark small{font-size:12px;color:var(--ink3);display:block;text-align:end;white-space:nowrap}
 tr.row{cursor:pointer}
 
 .ledger tr.row:hover>*{background:var(--tint)}
@@ -590,7 +590,7 @@ function renderDetail(){
   const tick = v => String(parseFloat(fmt(d.kind,v)[0]));
   const grid = [top/2, top].map(v => { const isB = v===top && d.bound; return `<path d="M${L} ${Y(v).toFixed(1)}H${L+pw}" stroke="var(--ink)" stroke-opacity="${isB?'.3':'.08'}" ${isB?'stroke-dasharray="3 3"':''}/>` + (isB ? '' : `<text class="svgt" x="${L-5}" y="${(Y(v)+4).toFixed(1)}" text-anchor="end">${tick(v)}</text>`); }).join('');
   const unit = fmt(d.kind, top)[1];
-  const boundLbl = d.bound && d.boundName ? `<text class="svgt" x="${L+4}" y="${(Y(top)-4).toFixed(1)}">${fmtS(d.kind, d.bound)} ${d.boundName}</text>` : `<text class="svgt" x="${L+4}" y="${(Y(top)-4).toFixed(1)}">${unit}</text>`;
+  const boundLbl = d.bound ? `<text class="svgt" x="${L+4}" y="${(Y(top)-4).toFixed(1)}">${fmtS(d.kind, d.bound)}${d.boundName?' '+d.boundName:''}</text>` : `<text class="svgt" x="${L+4}" y="${(Y(top)-4).toFixed(1)}">${unit}</text>`;
   const zeroT = `<text class="svgt" x="${L-5}" y="${T+ph+4}" text-anchor="end">0</text>`;
   const base = `<path d="M${L} ${T+ph}H${L+pw}" stroke="var(--ink)" stroke-opacity=".3"/>`;
   const xs = `<text class="svgt" x="${L}" y="${Ht-4}">${(NP*settings.interval)%1? (NP*settings.interval).toFixed(1):NP*settings.interval} s ago</text><text class="svgt" x="${L+pw}" y="${Ht-4}" text-anchor="end">now</text>`;

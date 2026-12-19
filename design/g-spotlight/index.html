@@ -14,7 +14,7 @@
   --desk: #26231f; --desk-light: #3a342c;
   --bar: rgb(28 28 30 / .92); --bar-line: rgb(255 255 255 / .07);
   --surface: #18191b; --surface-2: #202124; --lit: #2a2620;
-  --ink: #eeece7; --muted: #9b998f; --faint: #6c6a64; --line: rgb(255 255 255 / .09);
+  --ink: #eeece7; --muted: #a5a399; --faint: #8b897f; --line: rgb(255 255 255 / .09);
   --accent: #f0a63a; --accent-ink: #1b1305; --series: #77746c; --series-2: #57554f;
   --track: rgb(255 255 255 / .1); --focus: #f6c37a; --shadow: 0 18px 50px rgb(0 0 0 / .5), 0 2px 6px rgb(0 0 0 / .4);
   --warn: #e38a6a;
@@ -25,7 +25,7 @@
   --desk: #cfc9bf; --desk-light: #e6e0d4;
   --bar: rgb(246 245 242 / .94); --bar-line: rgb(0 0 0 / .08);
   --surface: #fbfaf7; --surface-2: #f2f0eb; --lit: #f6ead6;
-  --ink: #1a1917; --muted: #67645d; --faint: #94918a; --line: rgb(0 0 0 / .09);
+  --ink: #1a1917; --muted: #615e57; --faint: #727069; --line: rgb(0 0 0 / .09);
   --accent: #a4560a; --accent-ink: #fff; --series: #9d9a92; --series-2: #c2bfb8;
   --track: rgb(0 0 0 / .09); --focus: #8a4500; --shadow: 0 18px 50px rgb(40 30 10 / .22), 0 2px 6px rgb(40 30 10 / .14);
   --warn: #a33d17;
@@ -83,34 +83,36 @@ button { cursor: pointer; }
 .w-row2 { display: flex; gap: 4px; }
 
 /* ---------- the panel: one decision at a time ---------- */
-.panel { position: absolute; right: 150px; bottom: 60px; width: 420px; max-height: 640px; display: flex; flex-direction: column;
+.panel { position: absolute; right: 96px; bottom: 60px; width: 420px; max-height: 640px; display: flex; flex-direction: column;
   border-radius: 12px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow); overflow: hidden; }
 .panel[data-open="false"] { display: none; }
 .p-scope { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 18px 10px; font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--line); }
 .p-scope b { color: var(--ink); font-weight: 520; }
 .p-scope .stale { color: var(--warn); }
 .p-scroll { overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.p-scroll.more { mask-image: linear-gradient(#000 calc(100% - 36px), transparent); }
+.p-scope .link { padding: 4px 2px; font-size: 13px; }
 
 /* starter grid (ts-spotlight) adapted to a 420 px panel: decision, evidence, edit, action */
-.ts-spotlight { display: grid; grid-template-columns: minmax(0,1fr); gap: 14px; padding: 18px 20px 18px;
+.ts-spotlight { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; padding: 16px 20px 16px;
   grid-template-areas: "work" "detail" "edges" "actions"; line-height: 1.45; overflow-wrap: anywhere; }
 .ts-spotlight > * { margin: 0; min-inline-size: 0; }
 .ts-spotlight > .work { grid-area: work; }
 .ts-spotlight > .detail { grid-area: detail; display: grid; gap: 12px; }
 .ts-spotlight > .edges { grid-area: edges; }
 .ts-spotlight > .actions { grid-area: actions; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
-.stage { background: radial-gradient(90% 120% at 30% 0%, var(--lit), transparent 70%); margin: -18px -20px 0; padding: 18px 20px 0; }
+.stage { background: radial-gradient(90% 120% at 30% 0%, var(--lit), transparent 70%); margin: -16px -20px 0; padding: 16px 20px 0; }
 .ts-title { font-family: "Instrument Sans", system-ui, sans-serif; font-weight: 520; letter-spacing: normal; }
 .s-name { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 15px; }
 .s-name h2 { margin: 0; font-size: 17px; color: var(--accent); }
 .s-name span { color: var(--muted); font-size: 13px; text-align: right; }
 .big { display: flex; align-items: baseline; gap: 8px; margin: 2px 0 4px; line-height: 1; }
-.big .n { font-size: 64px; font-weight: 520; letter-spacing: -.02em; font-variant-numeric: tabular-nums lining-nums; }
+.big .n { font-size: 56px; font-weight: 520; letter-spacing: -.02em; font-variant-numeric: tabular-nums lining-nums; }
 .big .u { font-size: 22px; color: var(--muted); font-weight: 470; }
 .big .n.word { font-size: 44px; letter-spacing: -.01em; color: var(--muted); }
-.finding { font-size: 15px; color: var(--ink); max-width: 36ch; min-height: 2.9em; margin: 4px 0 0; }
+.finding { font-size: 15px; color: var(--ink); max-width: 38ch; margin: 4px 0 0; }
 figure { margin: 0; }
-.chart { display: block; width: 100%; height: 176px; overflow: visible; }
+.chart { display: block; width: 100%; height: 156px; overflow: visible; }
 .chart text { font-family: inherit; font-variant-numeric: tabular-nums lining-nums; }
 .facts { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px 16px; margin: 0; }
 .facts div { min-width: 0; }
@@ -126,7 +128,7 @@ figure { margin: 0; }
 /* the muted edges: everything not in the light */
 .edges h3 { margin: 4px 0 6px; font-size: 13px; font-weight: 470; color: var(--muted); }
 .e-list { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 2px 10px; margin: 0; padding: 0; list-style: none; }
-.e-btn { width: 100%; display: grid; gap: 0; text-align: left; border: 0; background: none; padding: 7px 8px; border-radius: 8px; color: var(--faint); min-height: 44px; }
+.e-btn { width: 100%; display: grid; gap: 0; text-align: left; border: 0; background: none; padding: 5px 8px; border-radius: 8px; color: var(--faint); min-height: 40px; }
 .e-btn .e-n { font-size: 12.5px; line-height: 1.3; font-weight: 470; }
 .e-btn .e-v { font-size: 15.5px; line-height: 1.3; color: var(--muted); font-variant-numeric: tabular-nums lining-nums; }
 .e-btn:hover { background: color-mix(in oklab, var(--ink) 5%, transparent); }
@@ -189,10 +191,11 @@ figure { margin: 0; }
 .o-big .n { font-size: 38px; font-weight: 520; font-variant-numeric: tabular-nums lining-nums; letter-spacing: -.01em; }
 .o-big .u { font-size: 16px; color: var(--muted); }
 .o-trace { display: block; width: 100%; height: 46px; margin: 6px 0 8px; }
-.o-rest { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 2px 12px; font-size: 12.5px; color: var(--muted); margin: 0; padding: 0; list-style: none; }
+.o-rest { display: grid; grid-template-columns: minmax(0,1fr); gap: 1px;  font-size: 12.5px; color: var(--muted); margin: 0; padding: 0; list-style: none; }
+.o-rest li { display: flex; justify-content: space-between; gap: 10px; white-space: nowrap; }
 .o-rest .num { color: var(--ink); }
-.grip { position: absolute; right: 2px; bottom: 2px; width: 22px; height: 22px; border: 0; background: none; cursor: nwse-resize; color: var(--faint); padding: 0; touch-action: none; }
-.grip svg { width: 12px; height: 12px; margin: 6px 0 0 6px; }
+.grip { position: absolute; right: 0; bottom: 0; width: 28px; height: 28px; border: 0; background: none; cursor: nwse-resize; color: var(--faint); padding: 0; touch-action: none; }
+.grip svg { width: 12px; height: 12px; margin: 10px 0 0 10px; }
 .mini { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 4px 0 12px; border-radius: 10px; color: var(--ink);
   background: color-mix(in oklab, var(--surface) calc(var(--op, 90) * 1%), transparent); box-shadow: var(--shadow); width: max-content; cursor: grab; touch-action: none; }
 .mini .m-name { font-size: 12.5px; color: var(--accent); font-weight: 520; }
@@ -276,8 +279,8 @@ figure { margin: 0; }
     <!-- the panel -->
     <section class="panel" id="panel" data-open="true" aria-label="SpeedMeter details">
       <div class="p-scope" id="scope">
-        <span><b>SpeedMeter</b> · <span id="scopeState" class="num">Reading…</span></span>
-        <span id="scopeRefresh" class="num">every 1 s</span>
+        <span><b>SpeedMeter</b> · <span id="scopeState" class="num">Reading…</span> · <span id="scopeRefresh" class="num">every 1 s</span></span>
+        <button class="link" id="openSet" type="button" aria-keyshortcuts="S">Settings</button>
       </div>
       <div class="p-scroll" id="pScroll">
         <!-- view 1: the spotlight -->
@@ -297,11 +300,10 @@ figure { margin: 0; }
           <div class="edges">
             <h3 id="edgesHead">Pick what to put in the light</h3>
             <ul class="e-list" id="eList" role="group" aria-labelledby="edgesHead"></ul>
-            <p class="keys">Arrow keys move, Enter picks. S opens settings.</p>
+            <p class="keys">Arrow keys move, Enter picks, S opens settings.</p>
           </div>
           <div class="actions">
             <button class="ts-button" id="pin" type="button">Show Network in overlay</button>
-            <button class="link" id="openSet" type="button" aria-keyshortcuts="S">Settings</button>
           </div>
         </div>
 
@@ -387,7 +389,7 @@ let seed = 20261219;
 const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const hist = {}; ['down','up','cpu','ctemp','nv','ntemp','intel','mem','d1','d1r','d1w','d2','d2r','d2w'].forEach(k => hist[k] = []);
 const ev = { nvAwake: false, nvPending: false, d2Mounted: true, d2Plugged: true, d2Pending: false, paused: false };
-let tick = 0, lastReading = Date.now(), pending = true;
+let tick = 0, lastReading = Date.now(), pending = false;
 let today = { rx: 3.42 * 1024 ** 3, tx: 412 * 1024 ** 2 };
 let st = { cpu: 18, ctemp: 54, mem: 7.0, ntemp: 50 };
 function step() {
@@ -416,10 +418,10 @@ const win = k => hist[k].slice(-N);
 
 /* ---------- formatting: value and unit kept apart, read together ---------- */
 function speed(b) { if (b == null) return ['—', '']; if (b < 1024) return [Math.round(b) + '', 'B/s']; if (b < 1048576) return [Math.round(b / 1024) + '', 'KB/s']; return [(b / 1048576).toFixed(1), 'MB/s']; }
-const sp = b => speed(b).join(' ');
+const sp = b => speed(b).join('\u00a0');
 const bytes = b => b >= 1024 ** 3 ? (b / 1024 ** 3).toFixed(2) + ' GB' : Math.round(b / 1048576) + ' MB';
-const pct = v => Math.round(v) + ' %';
-const deg = v => Math.round(v) + ' °C';
+const pct = v => Math.round(v) + '\u00a0%';
+const deg = v => Math.round(v) + '\u00a0°C';
 const ago = i => { const s = Math.round((N - 1 - i) * INTS[S.int]); return s <= 0 ? 'just now' : s + ' s ago'; };
 function niceMax(v, steps) { for (const s of steps) if (v <= s) return s; return steps[steps.length - 1]; }
 const MB = 1048576;
@@ -453,7 +455,7 @@ function model(id) {
       const a = win('cpu'), [pi, pv] = peakOf(a), v = last('cpu');
       return { sub: 'in use now', n: Math.round(v) + '', u: '%',
         finding: pv > v * 1.4 ? `Busiest ${ago(pi)} at ${pct(pv)}. Temperature is ${deg(last('ctemp'))}.` : `Holding near ${pct(v)} for the last minute. Temperature is ${deg(last('ctemp'))}.`,
-        series: [{ k: 'cpu', label: 'Processor', fmt: pct, emph: true }], yMax: 100, limit: [100, '100 %'], peak: pv > v * 1.4 ? [pi, pv, `Peak ${pct(pv)}`] : null,
+        series: [{ k: 'cpu', label: 'Processor', fmt: pct, emph: true }], yMax: 100, yFmt: pct, limit: [100, '100 %'], peak: pv > v * 1.4 ? [pi, pv, `Peak ${pct(pv)}`] : null,
         facts: `<dl class="facts"><div><dt>Temperature</dt><dd>${deg(last('ctemp'))}</dd></div><div><dt>Highest this minute</dt><dd>${pct(pv)}</dd></div></dl>`,
         mini: pct(v) };
     }
@@ -463,7 +465,7 @@ function model(id) {
       return { sub: 'processor now', n: Math.round(v) + '', u: '°C',
         finding: `Processor ${deg(v)}, highest this minute ${deg(pv)}. ` + (nv == null ? (ev.nvPending ? 'NVIDIA is waking, first reading pending.' : 'NVIDIA is asleep, so it has no temperature.') : `NVIDIA ${deg(nv)}.`),
         series: [{ k: 'ctemp', label: 'Processor', fmt: deg, emph: true }, { k: 'ntemp', label: 'NVIDIA', fmt: deg, gapLabel: ev.nvPending ? 'Waking' : 'NVIDIA asleep' }],
-        yMin: 30, yMax: 100, peak: pv > v + 3 ? [pi, pv, `Peak ${deg(pv)}`] : null,
+        yMin: 30, yMax: 100, yFmt: deg, peak: pv > v + 3 ? [pi, pv, `Peak ${deg(pv)}`] : null,
         facts: `<dl class="facts"><div><dt>Processor</dt><dd>${deg(v)}</dd></div><div><dt>NVIDIA GeForce RTX 4070</dt><dd>${nv == null ? (ev.nvPending ? '<small>Waiting for first reading</small>' : '<small>Asleep, no reading</small>') : deg(nv)}</dd></div></dl><p class="quiet" style="margin:0">Intel GPU reports no temperature.</p>`,
         mini: deg(v) };
     }
@@ -476,7 +478,7 @@ function model(id) {
           : (ev.nvPending ? `NVIDIA is waking up, first reading pending. Intel GPU is active ${pct(it)} of the time.` : `NVIDIA is asleep, powered down by the laptop. Intel GPU is active ${pct(it)} of the time.`),
         series: awake ? [{ k: 'nv', label: 'NVIDIA', fmt: pct, emph: true }, { k: 'intel', label: 'Intel', fmt: pct }]
           : [{ k: 'intel', label: 'Intel', fmt: pct, emph: true }, { k: 'nv', label: 'NVIDIA', fmt: pct, gapLabel: ev.nvPending ? 'NVIDIA waking' : 'NVIDIA asleep' }],
-        yMax: 100, limit: [100, '100 %'], peak: pv > (awake ? nv : it) * 1.5 ? [pi, pv, `Peak ${pct(pv)}`] : null,
+        yMax: 100, yFmt: pct, limit: [100, '100 %'], peak: pv > (awake ? nv : it) * 1.5 ? [pi, pv, `Peak ${pct(pv)}`] : null,
         facts: `<dl class="facts"><div><dt>NVIDIA GeForce RTX 4070 Laptop GPU</dt><dd>${awake ? pct(nv) + ' <small>· ' + deg(last('ntemp')) + '</small>' : (ev.nvPending ? '<small>Waiting for first reading</small>' : '<small>Asleep, no reading</small>')}</dd></div><div><dt>Intel GPU, active time</dt><dd>${pct(it)}</dd></div></dl>`,
         mini: awake ? pct(nv) : 'Intel ' + pct(it) };
     }
@@ -484,7 +486,7 @@ function model(id) {
       const v = last('mem'), total = 31.0;
       return { sub: 'in use now', n: v.toFixed(1), u: 'GB',
         finding: `${v.toFixed(1)} of ${total.toFixed(1)} GB in use, ${Math.round(v / total * 100)} %. ${(total - v).toFixed(1)} GB is free.`,
-        series: [{ k: 'mem', label: 'Used', fmt: x => x.toFixed(1) + ' GB', emph: true }], yMax: total, limit: [total, '31.0 GB installed'],
+        series: [{ k: 'mem', label: 'Used', fmt: x => x.toFixed(1) + ' GB', emph: true }], yMax: total, yFmt: x => x.toFixed(1) + '\u00a0GB', limit: [total, '31.0 GB installed'],
         facts: meter(`<span class="num">${v.toFixed(1)} GB</span> used of <span class="num">${total.toFixed(1)} GB</span>`, v / total),
         mini: v.toFixed(1) + ' GB' };
     }
@@ -495,16 +497,16 @@ function model(id) {
       if (unmounted || waiting || v == null) {
         return { sub: 'USB disk', n: unmounted ? 'Not mounted' : 'Reading…', u: '', word: true,
           finding: unmounted ? 'Plugged in but not mounted, so there is nothing to read or write.' : 'Plugged in. Waiting for the first reading.',
-          series: [{ k, label: 'Busy', fmt: pct, emph: true, gapLabel: unmounted ? 'Not mounted' : 'Waiting' }], yMax: 100, limit: [100, '100 %'],
+          series: [{ k, label: 'Busy', fmt: pct, emph: true, gapLabel: unmounted ? 'Not mounted' : 'Waiting' }], yMax: 100, yFmt: pct, limit: [100, '100 %'],
           facts: `<dl class="facts"><div><dt>Total size</dt><dd>${D.total.toFixed(1)} GB</dd></div><div><dt>Free space</dt><dd><small>${unmounted ? 'Unknown until mounted' : 'Pending'}</small></dd></div></dl>`,
           mini: unmounted ? 'not mounted' : 'reading…' };
       }
       const a = win(k), [pi, pv] = peakOf(a), used = D.total - D.free;
       return { sub: (id === 'd1' ? 'system disk' : 'USB disk') + ', busy now', n: Math.round(v) + '', u: '%',
         finding: pv > v * 1.6 && pv > 15 ? `Busiest ${ago(pi)} at ${pct(pv)}. Reading ${sp(last(k + 'r'))}, writing ${sp(last(k + 'w'))}.` : `Reading ${sp(last(k + 'r'))}, writing ${sp(last(k + 'w'))}.`,
-        series: [{ k, label: 'Busy', fmt: pct, emph: true }], yMax: 100, limit: [100, '100 %'], peak: pv > v * 1.6 && pv > 15 ? [pi, pv, `Peak ${pct(pv)}`] : null,
+        series: [{ k, label: 'Busy', fmt: pct, emph: true }], yMax: 100, yFmt: pct, limit: [100, '100 %'], peak: pv > v * 1.6 && pv > 15 ? [pi, pv, `Peak ${pct(pv)}`] : null,
         facts: `<dl class="facts"><div><dt>Read</dt><dd>${sp(last(k + 'r'))}</dd></div><div><dt>Write</dt><dd>${sp(last(k + 'w'))}</dd></div></dl>` +
-          meter(`<span class="num">${D.free.toFixed(1)} GB</span> free of <span class="num">${D.total.toFixed(1)} GB</span>`, used / D.total),
+          meter(`<span class="num">${used.toFixed(1)} GB</span> used, <span class="num">${D.free.toFixed(1)} GB</span> free of <span class="num">${D.total.toFixed(1)} GB</span>`, used / D.total),
         mini: pct(v) };
     }
   }
@@ -529,7 +531,7 @@ function pathOf(vals, x, y) { let d = '', on = false; vals.forEach((v, i) => { i
 function runs(vals) { const r = []; let s = -1; vals.forEach((v, i) => { if (v == null && s < 0) s = i; if (v != null && s >= 0) { r.push([s, i - 1]); s = -1; } }); if (s >= 0) r.push([s, vals.length - 1]); return r; }
 let lastChartId = null;
 function drawChart(m, id, slide) {
-  const svg = $('#chart'); const W = svg.clientWidth || 380, H = 176;
+  const svg = $('#chart'); const W = Math.max(300, svg.clientWidth || 380), H = 156;
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.replaceChildren();
   const L = 0, R = W - 92, T = 30, B = H - 22, y0 = m.yMin || 0;
   const step = (R - L) / (N - 1);
@@ -549,8 +551,8 @@ function drawChart(m, id, slide) {
   else svg.append(el('path', { d: `M${L} ${T}H${R}`, stroke: ink, 'stroke-opacity': .07 }));
   const lab = (xx, yy, t, a = {}) => el('text', { x: xx, y: yy, 'font-size': 11, fill: mut, 'paint-order': 'stroke', stroke: surf, 'stroke-width': 3, 'stroke-linejoin': 'round', ...a }, t);
   svg.append(lab(L + 2, T + 12, m.limit ? m.limit[1] : (m.yFmt ? m.yFmt(m.yMax) : m.yMax)));
-  svg.append(lab(L + 2, y(mid) + 12, m.yFmt ? m.yFmt(mid) : (m.limit && m.limit[0] === 31 ? (mid).toFixed(1) + ' GB' : Math.round(mid) + (m.series[0].fmt(1).includes('°') ? ' °C' : ' %'))));
-  svg.append(lab(L, H - 5, `${Math.round((N - 1) * INTS[S.int])} s ago`));
+  svg.append(lab(L + 2, y(mid) + 12, m.yFmt(mid)));
+  { const secs = Math.round((N - 1) * INTS[S.int]); svg.append(lab(L, H - 5, secs >= 59 && secs <= 61 ? '1 min ago' : secs >= 120 ? Math.round(secs / 60) + ' min ago' : secs + ' s ago')); }
   svg.append(lab(R, H - 5, 'now', { 'text-anchor': 'end' }));
   // series (slide group scrolls the history by one step on each reading)
   const clip = el('g', { 'clip-path': 'url(#plotclip)' }); const sl = el('g', {}); clip.append(sl); svg.append(clip);
@@ -560,7 +562,12 @@ function drawChart(m, id, slide) {
     if (s.gapLabel) runs(vals).forEach(([a, b]) => {
       if (b - a < 4) return;
       sl.append(el('rect', { x: x(a), y: T, width: x(b) - x(a) + 0.5, height: B - T, fill: ink, 'fill-opacity': .045 }));
-      if (b - a > 14) sl.append(el('text', { x: (x(a) + x(b)) / 2, y: (T + B) / 2 + 4, 'text-anchor': 'middle', 'font-size': 12, fill: mut }, s.gapLabel));
+      if (b - a > 14) {
+        const ev0 = m.series.find(z => z.emph), seg = win(ev0.k).slice(a, b + 1).filter(v => v != null);
+        const low = seg.length ? seg.reduce((p, v) => p + y(v), 0) / seg.length > (T + B) / 2 : true;
+        const left = a === 0, gx = left ? x(a) + 56 : (x(a) + x(b)) / 2;
+        sl.append(el('text', { x: gx, y: low ? T + 14 : B - 8, 'text-anchor': left ? 'start' : 'middle', 'font-size': 12, fill: mut, 'paint-order': 'stroke', stroke: surf, 'stroke-width': 3 }, s.gapLabel));
+      }
     });
     const d = pathOf(vals, x, y); if (!d) return;
     if (s.emph) {
@@ -754,7 +761,8 @@ function renderOverlay() {
   $('#oVal').style.fontSize = m.word ? '24px' : '';
   const ow = $('#oTrace').clientWidth || 240; trace($('#oTrace'), traceKey(id), ow, 46);
   const rest = metrics().filter(x => x !== id).slice(0, 4);
-  $('#oRest').innerHTML = rest.map(r => `<li>${short(r)} <span class="num">${edgeValue(r)[0]}</span></li>`).join('');
+  const OS = { net: 'Down', cpu: 'CPU', temp: 'CPU temp', gpu: 'GPU', mem: 'Memory', d1: 'System disk', d2: 'SanDisk' };
+  $('#oRest').innerHTML = rest.map(r => `<li><span>${OS[r]}</span><span class="num">${edgeValue(r)[0].replace(' down','').replace('NVIDIA ','')}</span></li>`).join('');
   const mv = short(id) === 'Network' ? sp(last('down')) : m.mini;
   $('#omName').textContent = short(id); $('#omVal').textContent = mv; trace($('#omTr'), traceKey(id), 56, 20);
   $('#mdName').textContent = short(id); $('#mdVal').textContent = mv; trace($('#mdTr'), traceKey(id), 56, 20);
@@ -819,13 +827,15 @@ function scope() {
 }
 function refresh(slide) {
   if ($('#panel').dataset.open === 'true' && !$('#viewSpot').hidden) { renderStage(slide); renderEdges(); }
-  renderWidget(); renderOverlay(); scope();
+  renderWidget(); renderOverlay(); scope(); moreHint();
 }
+function moreHint() { const p = $('#pScroll'); p.classList.toggle('more', p.scrollHeight - p.scrollTop - p.clientHeight > 4); }
+$('#pScroll').addEventListener('scroll', moreHint, { passive: true });
 let timer = null;
 function restartClock() { clearInterval(timer); timer = setInterval(() => { if (!ev.paused) { step(); lastReading = Date.now(); refresh(true); } else scope(); }, INTS[S.int] * 1000); }
 
 applySettings(); renderEdges(true); refresh(false);
-setTimeout(() => { pending = false; refresh(false); restartClock(); }, 900);
+restartClock();
 setInterval(scope, 1000);
 addEventListener('resize', () => { lastChartId = null; refresh(false); });
 })();

@@ -61,6 +61,7 @@ body {
 button, input, select { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .num { font-variant-numeric: tabular-nums lining-nums; }
+[hidden] { display: none !important; }
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* ---------- page head ---------- */
@@ -178,6 +179,8 @@ button, input, select { font: inherit; color: inherit; }
   min-height: 44px; padding: 6px 8px 6px 14px;
   border: 0; background: transparent; text-align: left; cursor: pointer;
 }
+.lane-tool { min-width: 0; overflow: hidden; }
+.lane-tool .val { display: grid; min-width: 0; }
 .lane-tool .nm { font-size: 12.5px; font-weight: 480; color: var(--muted); line-height: 1.25; }
 .lane-tool .v { font-size: 14.5px; font-weight: 560; line-height: 1.3; white-space: nowrap; }
 .lane-tool .sub { font-size: 12px; color: var(--muted); white-space: nowrap; line-height: 1.3; }
@@ -194,7 +197,7 @@ button, input, select { font: inherit; color: inherit; }
 .lane.sel { grid-template-areas: "find find" "tool trace" "insp insp"; background: var(--work); }
 .lane.sel .lane-tool { align-content: start; padding-top: 8px; }
 .lane.sel .lane-tool::before { top: 8px; bottom: auto; height: 34px; }
-.lane.sel .lane-tool .v { font-size: 19px; }
+.lane.sel .lane-tool .v { font-size: 19px; white-space: normal; line-height: 1.2; margin: 2px 0; }
 .lane-find {
   grid-area: find; margin: 0; padding: 10px 14px 2px 14px;
   font-size: 14px; line-height: 1.35; font-weight: 560; text-wrap: pretty;
@@ -342,12 +345,15 @@ button, input, select { font: inherit; color: inherit; }
   .wall { position: static; display: grid; gap: 20px; padding: 16px 12px 24px; }
   .panel { position: static; width: 100%; max-width: 420px; height: 640px; order: 1; justify-self: center; }
   .ovl, .ovl-off { position: relative; left: auto; top: auto; order: 2; width: 100%; max-width: 360px; justify-self: center; }
-  .specimen { position: static; order: 3; justify-self: center; }
+  .specimen { position: static; order: 3; justify-self: center; max-width: 100%; }
+  .mini-live { position: relative; order: 2; justify-self: center; left: auto !important; top: auto !important; }
+  .mini { overflow-x: auto; }
   .conds { position: static; order: 4; }
   .taskbar { position: relative; grid-template-columns: 1fr; overflow-x: auto; }
   .apps { display: none; }
   .tray { grid-column: 1; justify-self: end; }
 }
+@media (pointer: coarse), (max-width: 600px) { .cur-ctl input, .set-row.range input { height: 32px; } .resize { width: 36px; height: 36px; padding: 8px; } }
 @media (max-width: 480px) {
   .tray-icons { display: none; }
   .page-head { padding: 14px 14px 10px; }
@@ -498,7 +504,7 @@ let usbPending = false;
 let paused = false, lastReading = 0, realLast = performance.now();
 let d1Free = 221.8, d2Free = 349.7;
 
-function phase(t, a, b) { const c = ((t % 90) + 90) % 90; return c >= a && c < b ? (c - a) / (b - a) : -1; }
+function phase(t, a, b) { t += 51; const c = ((t % 90) + 90) % 90; return c >= a && c < b ? (c - a) / (b - a) : -1; }
 function gen(t, dt) {
   const burst = phase(t, 18, 34);
   const bshape = burst < 0 ? 0 : Math.sin(Math.PI * burst) ** .7;
@@ -603,7 +609,7 @@ function drawTrace(l, w, h, opts) {
   const css = getComputedStyle(document.documentElement);
   const C = (n) => css.getPropertyValue(n).trim();
   const accent = C("--accent"), grey = C("--grey"), faint = C("--faint"), grid = C("--grid"), muted = C("--muted"), hot = C("--hot"), work = C("--work");
-  const pad = 7, top = selected ? 16 : 3, bot = selected ? 4 : 3;
+  const pad = 7, top = selected ? 16 : 3, bot = selected ? 15 : 3;
   const [lo, hi] = rangeOf(l, data);
   const X = (t) => pad + (1 - (now - t) / 60) * (w - pad * 2);
   const Y = (v) => top + (1 - (clamp(v, lo, hi) - lo) / (hi - lo)) * (h - top - bot);
@@ -612,11 +618,11 @@ function drawTrace(l, w, h, opts) {
   // grid: quieter than the signal
   const gl = l.unit === "rate" ? [hi / 2, hi] : l.grid;
   if (selected) {
-    for (const g of gl) {
+    for (const g of (w < 240 ? gl.slice(-1) : gl)) {
       const y = Y(g);
       const isRef = l.ref === g;
       out += `<line x1="${pad}" x2="${w - pad}" y1="${y}" y2="${y}" stroke="${isRef ? hot : grid}" stroke-width="1" ${isRef ? 'stroke-dasharray="3 3"' : ""}/>`;
-      out += `<text x="${pad}" y="${y - 4}" font-size="11" fill="${isRef ? hot : muted}">${scaleLabel(l, g)}${isRef ? " line" : ""}</text>`;
+      out += `<text x="${pad}" y="${y - 4}" font-size="11" fill="${isRef ? hot : muted}" stroke="${work}" stroke-width="3" paint-order="stroke">${scaleLabel(l, g)}${isRef ? " line" : ""}</text>`;
     }
     out += `<line x1="${pad}" x2="${w - pad}" y1="${Y(lo)}" y2="${Y(lo)}" stroke="${grid}" stroke-width="1"/>`;
   } else {
@@ -651,7 +657,7 @@ function drawTrace(l, w, h, opts) {
     // unavailable spans: a dotted floor, named when there is room
     for (const [a, b] of gaps) {
       out += `<line x1="${a}" x2="${b}" y1="${Y(lo) - 1.5}" y2="${Y(lo) - 1.5}" stroke="${muted}" stroke-width="1.2" stroke-dasharray="1 3"/>`;
-      if (selected && b - a > 56) out += `<text x="${(a + b) / 2}" y="${Y(lo) - 6}" font-size="11" fill="${muted}" text-anchor="middle">${s.label} ${l.k === "d2" ? "not mounted" : "asleep"}</text>`;
+      if (selected && b - a > 56) out += `<text x="${(a + b) / 2}" y="${Y(lo) + 12}" font-size="11" fill="${muted}" text-anchor="middle">${s.label} ${l.k === "d2" ? "not mounted" : "asleep"}</text>`;
     }
     if (d) out += `<path d="${d}" fill="none" stroke="${col}" stroke-width="${sw}" stroke-linejoin="round" stroke-linecap="round"/>`;
     if (selected && lastPt && Math.abs(lastPt[3] - now) < 1.5) ends.push({ s, primary, pt: lastPt, col: primary ? accent : muted });
@@ -668,22 +674,24 @@ function drawTrace(l, w, h, opts) {
     const prim = ends.find(e => e.primary);
     if (pk && prim && prim.pt && (now - pk.t) > 6 && pk.v > 0) {
       const x = X(pk.t), y = Y(pk.v);
-      const anchor = x > w - 110 ? "end" : x < 80 ? "start" : "middle";
-      const ty = Math.max(11, y - 9);
-      out += `<line x1="${x}" x2="${x}" y1="${y - 3}" y2="${ty + 3}" stroke="${muted}" stroke-width="1"/>`;
+      const lbl = `Peak ${fmtVal(l, pk.v)}`;
+      const right = x + 16 + lbl.length * 6.6 < w - pad;
+      const lx = right ? x + 14 : x - 14, ty = clamp(y + 4, 12, h - 4);
+      out += `<line x1="${right ? x + 4 : x - 4}" x2="${right ? x + 11 : x - 11}" y1="${y}" y2="${y}" stroke="${muted}" stroke-width="1"/>`;
       out += `<circle cx="${x}" cy="${y}" r="3" fill="${work}" stroke="${accent}" stroke-width="1.6"/>`;
-      out += `<text x="${x}" y="${ty}" font-size="11.5" fill="${C("--ink")}" text-anchor="${anchor}" font-weight="560">Peak ${fmtVal(l, pk.v)}</text>`;
+      out += `<text x="${lx}" y="${ty}" font-size="11.5" fill="${C("--ink")}" text-anchor="${right ? "start" : "end"}" font-weight="560" stroke="${work}" stroke-width="3" paint-order="stroke">${lbl}</text>`;
     }
     // direct labels at the end of each series, no legend
     let placed = [];
     ends.sort((a, b) => (b.primary ? 1 : 0) - (a.primary ? 1 : 0));
     for (const e of ends) {
-      if (!e.pt) continue;
-      let y = e.pt[1] - 8;
-      for (const p of placed) if (Math.abs(p - y) < 14) y = p + (y >= p ? 14 : -14);
+      if (!e.pt || (w < 240 && !e.primary)) continue;
+      let y = e.pt[1] - 10;
+      for (const p of placed) if (Math.abs(p - y) < 14) y = p - 14;
+      if (y < 11) y = Math.max(...placed, e.pt[1]) + 16;
       y = clamp(y, 11, h - 2);
       placed.push(y);
-      out += `<text x="${w - pad - 8}" y="${y}" font-size="11.5" fill="${e.col}" text-anchor="end" font-weight="${e.primary ? 600 : 500}">${e.s.label} ${fmtVal(l, e.pt[2])}</text>`;
+      out += `<text x="${w - pad - 12}" y="${y}" font-size="11.5" fill="${e.col}" text-anchor="end" font-weight="${e.primary ? 600 : 500}" stroke="${work}" stroke-width="3" paint-order="stroke">${e.s.label} ${fmtVal(l, e.pt[2])}</text>`;
       if (e.primary) out += `<circle cx="${e.pt[0]}" cy="${e.pt[1]}" r="8" fill="${accent}" fill-opacity=".16"/><circle cx="${e.pt[0]}" cy="${e.pt[1]}" r="4" fill="${accent}" stroke="${work}" stroke-width="1.5"/>`;
       else out += `<circle cx="${e.pt[0]}" cy="${e.pt[1]}" r="2.5" fill="${grey}"/>`;
     }
@@ -844,7 +852,7 @@ function renderPanel() {
     const sel = l.k === S.sel;
     E.val.innerHTML = toolText(l, p);
     const w = Math.max(120, Math.round(E.trace.clientWidth - 22));
-    E.trace.innerHTML = drawTrace(l, w, sel ? 118 : 30, { selected: sel });
+    E.trace.innerHTML = drawTrace(l, w, sel ? 128 : 30, { selected: sel });
     if (sel) {
       E.find.innerHTML = finding(l);
       E.facts.innerHTML = facts(l, p);
@@ -983,7 +991,6 @@ const moveTo = (dx, dy, ox, oy) => { S.ovl.x = ox + dx; S.ovl.y = oy + dy; place
 const sizeTo = (dx, dy, ox, oy, ow, oh) => { S.ovl.w = ow + dx; S.ovl.h = oh + dy; placeOverlay(); renderOverlay(); };
 dragger($("#grip"), moveTo);
 dragger($("#resize"), sizeTo);
-$("#miniLive").addEventListener("pointerdown", (e) => { if (!e.target.closest("[data-grip]")) return; });
 dragger($("#miniLive"), moveTo);
 function keyNudge(fn) {
   return (e) => {
