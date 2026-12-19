@@ -9,7 +9,13 @@ cd "$(dirname "$0")"
 UUID=speedmeter@kuldip
 mkdir -p dist
 
-gnome-extensions pack "$UUID" --extra-source=meter.js --extra-source=widgets.js --extra-source=menu.js --extra-source=overlay.js --out-dir=dist --force
+if command -v gnome-extensions >/dev/null; then
+    gnome-extensions pack "$UUID" --extra-source=meter.js --extra-source=widgets.js --extra-source=menu.js --extra-source=overlay.js --out-dir=dist --force
+else
+    # No GNOME here (e.g. a CI runner): the bundle is a plain zip of the same files.
+    rm -f "dist/$UUID.shell-extension.zip"
+    (cd "$UUID" && zip -q "../dist/$UUID.shell-extension.zip" metadata.json extension.js meter.js widgets.js menu.js overlay.js stylesheet.css)
+fi
 
 # The installer is setup.sh with the extension appended (base64 tar.gz).
 {

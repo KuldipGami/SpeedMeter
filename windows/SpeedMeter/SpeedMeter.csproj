@@ -17,7 +17,7 @@
     <StartupObject>SpeedMeter.Program</StartupObject>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\speedmeter.ico</ApplicationIcon>
-    <Version>2.0.0</Version>
+    <Version>2.1.0</Version>
     <Product>SpeedMeter</Product>
     <Description>Network speed and system monitor</Description>
 

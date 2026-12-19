@@ -40,8 +40,8 @@ See [Releases](../../releases):
 
 | | |
 |---|---|
-| **Linux** | `SpeedMeterSetup.sh` → `bash SpeedMeterSetup.sh`, then log out and back in. GNOME 46–50. [More](Linux/README.md) |
-| **Windows** | `SpeedMeter.exe` — one self-contained file, just run it. [More](windows/README.md) |
+| **Windows** | [**Download SpeedMeter.exe**](https://github.com/KuldipGami/SpeedMeter/releases/latest/download/SpeedMeter.exe) — one self-contained file, no install needed: just run it. [More](windows/README.md) |
+| **Linux** | [**Download SpeedMeterSetup.sh**](https://github.com/KuldipGami/SpeedMeter/releases/latest/download/SpeedMeterSetup.sh) → `bash SpeedMeterSetup.sh`, then log out and back in. GNOME 46–50. [More](Linux/README.md) |
 
 On Windows the exact CPU temperature needs the free PawnIO driver
 (`winget install namazso.PawnIO`); everything else works without it.
