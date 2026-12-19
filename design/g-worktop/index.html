@@ -1,0 +1,1151 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SpeedMeter: Worktop concept</title>
+<link rel="stylesheet" href="font.css">
+<style>
+/* ---------- tokens: colour taken from a desk under window light ---------- */
+:root {
+  color-scheme: dark;
+  --page: #0e1011;
+  --wall-a: #22302f; --wall-b: #121617; --wall-c: #0c0e0f;
+  --work: #1a1d1f;
+  --edge: #131517;
+  --ink: #ecebe6;
+  --muted: #a6abae;
+  --grey: #8b9195;
+  --faint: #596065;
+  --grid: #2b3033;
+  --accent: #6cc6bf;
+  --accent-ink: #0b2423;
+  --hot: #ec9a6b;
+  --bar: rgba(30, 33, 35, .94);
+  --bar-ink: #e9e8e3;
+  --shadow: 0 18px 48px rgba(0,0,0,.5), 0 2px 6px rgba(0,0,0,.35);
+  --focus: #9fd8ff;
+  --m-ease: cubic-bezier(.4, 0, .2, 1);
+  --m-state: 180ms;
+  --m-close: 120ms;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --page: #e9e6df;
+  --wall-a: #f4efe4; --wall-b: #d9dcd6; --wall-c: #c4cac6;
+  --work: #fdfcf9;
+  --edge: #f0eee8;
+  --ink: #1a1c1e;
+  --muted: #53585d;
+  --grey: #868b90;
+  --faint: #b9bcbe;
+  --grid: #e6e3dc;
+  --accent: #0c666c;
+  --accent-ink: #ffffff;
+  --hot: #a2441b;
+  --bar: rgba(244, 243, 239, .95);
+  --bar-ink: #1b1d1f;
+  --shadow: 0 18px 44px rgba(40,44,40,.22), 0 2px 6px rgba(40,44,40,.14);
+  --focus: #1f63c6;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--page);
+  color: var(--ink);
+  font-family: "Figtree", system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.num { font-variant-numeric: tabular-nums lining-nums; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ---------- page head ---------- */
+.page-head {
+  max-width: 1280px; margin: 0 auto;
+  padding: 18px 24px 14px;
+  display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 10px 32px;
+}
+.page-head h1 { margin: 0; font-size: 26px; line-height: 1.15; }
+.page-head p { margin: 4px 0 0; max-width: 62ch; color: var(--muted); font-size: 15px; }
+.page-tools { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.page-tools .sample { margin: 0; font-size: 13px; color: var(--muted); max-width: 30ch; }
+.plain-btn {
+  min-height: 36px; padding: 6px 14px; border-radius: 6px;
+  border: 1px solid color-mix(in oklab, var(--ink) 28%, transparent);
+  background: transparent; cursor: pointer; font-weight: 520;
+}
+@media (hover: hover) { .plain-btn:hover { background: color-mix(in oklab, var(--ink) 8%, transparent); } }
+
+/* ---------- desktop mock ---------- */
+.desk {
+  position: relative; max-width: 1280px; height: 872px; margin: 0 auto;
+  overflow: hidden; border-radius: 10px 10px 0 0;
+  background:
+    radial-gradient(120% 90% at 18% 8%, var(--wall-a), transparent 60%),
+    linear-gradient(160deg, var(--wall-b), var(--wall-c));
+}
+.wall { position: absolute; inset: 0 0 48px 0; }
+
+/* ---------- taskbar ---------- */
+.taskbar {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 48px;
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
+  background: var(--bar); color: var(--bar-ink);
+  box-shadow: 0 -1px 0 color-mix(in oklab, var(--bar-ink) 10%, transparent);
+  backdrop-filter: blur(18px);
+}
+.apps { grid-column: 2; display: flex; gap: 4px; }
+.app { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 6px; }
+.app svg { width: 22px; height: 22px; }
+.app.on { background: color-mix(in oklab, var(--bar-ink) 9%, transparent); }
+.tray { grid-column: 3; justify-self: end; display: flex; align-items: center; height: 100%; gap: 2px; padding-right: 8px; }
+.tray-icons { display: flex; gap: 8px; padding: 0 8px; }
+.tray-icons svg { width: 16px; height: 16px; }
+.clock { text-align: right; font-size: 12px; line-height: 16px; padding: 0 6px 0 4px; }
+
+.widget {
+  height: 44px; display: flex; align-items: center; gap: 12px;
+  padding: 0 10px; border: 0; border-radius: 6px; background: transparent; cursor: pointer;
+  font-size: 12px; line-height: 16px; text-align: left;
+}
+.widget[aria-expanded="true"] { background: color-mix(in oklab, var(--bar-ink) 11%, transparent); }
+@media (hover: hover) { .widget:hover { background: color-mix(in oklab, var(--bar-ink) 8%, transparent); } }
+.w-col { display: grid; grid-template-rows: 16px 16px; }
+.w-row { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.w-row svg { width: 11px; height: 11px; flex: none; }
+.w-net .w-v { display: inline-block; min-width: 8.2ch; text-align: right; font-weight: 560; }
+.w-stat { display: flex; gap: 5px; align-items: stretch; }
+.w-meter { width: 3px; height: 30px; align-self: center; border-radius: 2px; position: relative;
+  background: color-mix(in oklab, var(--bar-ink) 18%, transparent); overflow: hidden; }
+.w-meter i { position: absolute; left: 0; right: 0; bottom: 0; background: var(--bar-ink); border-radius: 2px; }
+.w-k { color: color-mix(in oklab, var(--bar-ink) 70%, transparent); }
+.w-v2 { display: inline-block; text-align: right; font-weight: 560; }
+.w-off { color: color-mix(in oklab, var(--bar-ink) 66%, transparent); font-style: normal; }
+
+/* ---------- the panel: worktop ---------- */
+.ts-worktop {
+  font-family: "Figtree", system-ui, sans-serif;
+  box-sizing: border-box; display: grid; isolation: isolate; line-height: 1.4;
+}
+.ts-worktop > * { margin: 0; min-inline-size: 0; }
+.ts-worktop [hidden]:not([hidden="until-found"]) { display: none; }
+.panel {
+  position: absolute; right: 12px; bottom: 10px;
+  width: 420px; height: 640px; max-height: calc(100% - 20px);
+  grid-template-columns: minmax(0,1fr) auto;
+  grid-template-rows: auto minmax(0,1fr) auto auto;
+  grid-template-areas: "title scope" "work work" "tools tools" "actions actions";
+  background: var(--work); color: var(--ink);
+  border-radius: 8px; overflow: hidden; box-shadow: var(--shadow);
+  border: 1px solid color-mix(in oklab, var(--ink) 9%, transparent);
+}
+.panel[hidden] { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .panel.opening { animation: rise var(--m-state) var(--m-ease); }
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+}
+.panel > .title {
+  grid-area: title; align-self: center;
+  padding: 12px 0 10px 14px; font-size: 18px; line-height: 1.2;
+  font-weight: 560; letter-spacing: normal;
+}
+.panel > .scope {
+  grid-area: scope; padding: 10px 14px 8px 8px; text-align: right;
+  font-size: 12.5px; line-height: 1.35; color: var(--muted);
+}
+.panel > .scope b { color: var(--ink); font-weight: 560; }
+.panel > .scope .held { color: var(--accent); font-weight: 600; }
+
+.panel > .work {
+  grid-area: work; overflow-y: auto; overscroll-behavior: contain;
+  background: linear-gradient(to right, var(--edge) 0 var(--edgew), transparent var(--edgew));
+  scrollbar-width: thin;
+  --edgew: 112px;
+}
+.lanes { display: grid; }
+.lane {
+  display: grid; grid-template-columns: var(--edgew) minmax(0,1fr);
+  grid-template-areas: "tool trace";
+  border-top: 1px solid var(--grid);
+}
+.lane:first-child { border-top-color: transparent; }
+.lane-tool {
+  grid-area: tool; position: relative; display: grid; align-content: center; gap: 0;
+  min-height: 44px; padding: 6px 8px 6px 14px;
+  border: 0; background: transparent; text-align: left; cursor: pointer;
+}
+.lane-tool .nm { font-size: 12.5px; font-weight: 480; color: var(--muted); line-height: 1.25; }
+.lane-tool .v { font-size: 14.5px; font-weight: 560; line-height: 1.3; white-space: nowrap; }
+.lane-tool .sub { font-size: 12px; color: var(--muted); white-space: nowrap; line-height: 1.3; }
+.lane-tool[aria-pressed="true"] { background: var(--work); }
+.lane-tool[aria-pressed="true"]::before {
+  content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 3px; border-radius: 0 2px 2px 0; background: var(--accent);
+}
+.lane-tool[aria-pressed="true"] .nm { color: var(--ink); font-weight: 560; }
+@media (hover: hover) { .lane-tool[aria-pressed="false"]:hover { background: color-mix(in oklab, var(--ink) 5%, var(--edge)); } }
+.lane-trace { grid-area: trace; padding: 5px 12px 5px 10px; align-self: center; min-width: 0; }
+.lane-trace svg { display: block; width: 100%; overflow: visible; }
+.lane-trace text { font-family: "Figtree", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+
+.lane.sel { grid-template-areas: "find find" "tool trace" "insp insp"; background: var(--work); }
+.lane.sel .lane-tool { align-content: start; padding-top: 8px; }
+.lane.sel .lane-tool::before { top: 8px; bottom: auto; height: 34px; }
+.lane.sel .lane-tool .v { font-size: 19px; }
+.lane-find {
+  grid-area: find; margin: 0; padding: 10px 14px 2px 14px;
+  font-size: 14px; line-height: 1.35; font-weight: 560; text-wrap: pretty;
+}
+.lane-find span { color: var(--muted); font-weight: 450; }
+.insp { grid-area: insp; padding: 4px 14px 12px; display: grid; gap: 8px; }
+.facts { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 6px 16px; margin: 0; font-size: 13px; }
+.facts div { min-width: 0; }
+.facts dt { color: var(--muted); font-size: 12px; }
+.facts dd { margin: 0; font-weight: 560; }
+.facts .wide { grid-column: 1 / -1; }
+.meter { display: grid; gap: 3px; font-size: 13px; }
+.meter-track { height: 6px; border-radius: 3px; background: color-mix(in oklab, var(--ink) 12%, transparent); position: relative; overflow: hidden; }
+.meter-track i { position: absolute; inset: 0 auto 0 0; background: var(--ink); border-radius: 3px; }
+.meter-txt { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 12px; }
+.meter-txt b { color: var(--ink); font-weight: 560; }
+.note { margin: 0; font-size: 12px; color: var(--muted); }
+.ctx { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; width: fit-content; }
+
+.work.stale .lane-tool .v { color: var(--muted); }
+
+/* time cursor (tools) */
+.panel > .tools {
+  grid-area: tools; display: grid; grid-template-columns: var(--edgew) minmax(0,1fr);
+  background: var(--edge); --edgew: 112px; font-weight: 480;
+  border-top: 1px solid var(--grid);
+}
+.cur-label { padding: 8px 8px 6px 14px; font-size: 12.5px; color: var(--muted); line-height: 1.3; }
+.cur-label b { display: block; color: var(--ink); font-weight: 560; font-size: 14px; }
+.cur-ctl { padding: 6px 12px 6px 10px; background: var(--work); }
+.cur-ctl input { width: 100%; margin: 2px 0 0; accent-color: var(--accent); height: 18px; cursor: pointer; display: block; }
+.ticks { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); padding: 0 1px; }
+
+/* actions */
+.panel > .actions {
+  grid-area: actions; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 10px 14px 12px; background: var(--edge);
+}
+.status { flex: 1 1 140px; min-width: 0; font-size: 12.5px; color: var(--muted); text-align: right; line-height: 1.3; }
+.status button { border: 0; background: none; padding: 2px 0 2px 6px; color: var(--accent); font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.link-btn { min-height: 36px; padding: 6px 10px; border: 1px solid color-mix(in oklab, var(--ink) 25%, transparent); background: transparent; border-radius: 6px; cursor: pointer; font-weight: 540; font-size: 13.5px; }
+
+.ts-worktop > .actions > .ts-button {
+  --ts-fill: var(--accent); --ts-label: var(--accent-ink);
+  display: inline-block; align-content: center; position: relative; isolation: isolate;
+  min-inline-size: 2.75rem; min-block-size: 2.5rem; padding: .45em 1em;
+  appearance: none; border: 0; border-radius: .48em; color: var(--ts-label); background: transparent;
+  font: inherit; font-size: 14.5px; font-weight: 590; line-height: 1.28; text-align: center; cursor: pointer; touch-action: manipulation;
+}
+.ts-worktop > .actions > .ts-button::before {
+  content: ""; position: absolute; pointer-events: none; z-index: -1; inset: 0; background: var(--ts-fill); border-radius: inherit;
+}
+.ts-worktop > .actions > .ts-button:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+@media (prefers-reduced-motion: no-preference) { .ts-worktop > .actions > .ts-button::before { transition: transform 230ms cubic-bezier(.23,1,.32,1); } }
+@media (hover: hover) and (pointer: fine) { .ts-worktop > .actions > .ts-button:hover::before { transform: scale(1.025); } }
+.ts-worktop > .actions > .ts-button:active::before { transition-duration: 90ms; transform: scale(.967); }
+@media (forced-colors: active) { .ts-worktop > .actions > .ts-button { border: 1px solid; } .ts-worktop > .actions > .ts-button::before { display: none; } }
+
+/* settings view: same working edge, legends on the edge, controls on the work */
+.settings { display: grid; }
+.set-group { display: grid; grid-template-columns: var(--edgew) minmax(0,1fr); border: 0; margin: 0; padding: 0; border-top: 1px solid var(--grid); min-width: 0; }
+.set-group:first-child { border-top-color: transparent; }
+.set-group legend { float: left; width: var(--edgew); padding: 12px 8px 0 14px; font-size: 13px; font-weight: 560; }
+.set-rows { grid-column: 2; padding: 4px 12px 6px 10px; background: var(--work); }
+.set-row { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 2px 12px; padding: 8px 0; }
+.set-row + .set-row { border-top: 1px solid var(--grid); }
+.set-row label, .set-row .lbl { font-size: 14px; font-weight: 520; cursor: pointer; }
+.set-row small { grid-column: 1; font-size: 12px; color: var(--muted); line-height: 1.3; }
+.set-row output { font-weight: 560; font-size: 13.5px; min-width: 5ch; text-align: right; }
+.set-row.range { grid-template-columns: minmax(0,1fr) auto; }
+.set-row.range input { grid-column: 1 / -1; width: 100%; accent-color: var(--accent); margin: 4px 0 0; }
+.set-row.range .scale { grid-column: 1 / -1; display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); }
+
+.switch {
+  appearance: none; width: 38px; height: 22px; border-radius: 11px; margin: 0; cursor: pointer; position: relative; flex: none;
+  background: color-mix(in oklab, var(--ink) 22%, transparent);
+  grid-row: 1 / span 2; grid-column: 2;
+}
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--work); box-shadow: 0 1px 2px rgba(0,0,0,.3); }
+.switch:checked { background: var(--accent); }
+.switch:checked::after { left: 19px; background: var(--accent-ink); }
+@media (prefers-reduced-motion: no-preference) { .switch, .switch::after { transition: left var(--m-state) var(--m-ease), background-color var(--m-state) var(--m-ease); } }
+@media (forced-colors: active) { .switch { border: 1px solid CanvasText; } .switch:checked::after { background: Highlight; } }
+.set-row .switch-sm { grid-row: auto; }
+
+/* ---------- floating overlay ---------- */
+.ovl {
+  position: absolute; left: 40px; top: 36px; width: 312px; height: 290px; min-width: 240px; min-height: 200px;
+  display: grid; grid-template-rows: auto minmax(0,1fr);
+  background: var(--work); color: var(--ink); border-radius: 8px; box-shadow: var(--shadow);
+  border: 1px solid color-mix(in oklab, var(--ink) 9%, transparent);
+  overflow: hidden;
+}
+.ovl-bar { display: flex; align-items: center; gap: 2px; background: var(--edge); padding: 2px 2px 2px 0; }
+.grip { flex: 1; min-width: 0; padding: 8px 10px 8px 12px; font-size: 13px; font-weight: 560; cursor: grab; user-select: none; touch-action: none; border-radius: 4px; }
+.grip span { color: var(--muted); font-weight: 450; }
+.icon-btn { width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 5px; background: transparent; cursor: pointer; flex: none; }
+.icon-btn svg { width: 14px; height: 14px; }
+@media (hover: hover) { .icon-btn:hover { background: color-mix(in oklab, var(--ink) 10%, transparent); } }
+.ovl-body { display: flex; flex-direction: column; min-height: 0; background: linear-gradient(to right, var(--edge) 0 94px, transparent 94px); }
+.o-lane { flex: 1 1 0; min-height: 30px; display: grid; grid-template-columns: 94px minmax(0,1fr); border-top: 1px solid var(--grid); }
+.o-lane:first-child { border-top-color: transparent; }
+.o-tool { padding: 3px 6px 3px 12px; display: grid; align-content: center; font-size: 12px; line-height: 1.25; }
+.o-tool .nm { color: var(--muted); font-weight: 480; }
+.o-tool .v { font-weight: 560; font-size: 13px; white-space: nowrap; }
+.o-lane.sel .o-tool .nm { color: var(--ink); font-weight: 560; }
+.o-trace { padding: 4px 10px 4px 8px; min-width: 0; min-height: 0; position: relative; }
+.o-trace svg { position: absolute; inset: 4px 10px 4px 8px; width: calc(100% - 18px); height: calc(100% - 8px); overflow: visible; }
+.o-trace text { font-family: "Figtree", system-ui, sans-serif; }
+.resize { position: absolute; right: 0; bottom: 0; width: 20px; height: 20px; cursor: nwse-resize; touch-action: none; display: grid; place-items: end; padding: 3px; border-radius: 4px 0 8px 0; }
+.resize svg { width: 10px; height: 10px; color: var(--muted); }
+.ovl-off { position: absolute; left: 40px; top: 36px; max-width: 300px; padding: 12px 14px; border-radius: 8px; font-size: 13.5px; color: var(--ink);
+  background: color-mix(in oklab, var(--work) 70%, transparent); border: 1px dashed color-mix(in oklab, var(--ink) 30%, transparent); }
+.ovl-off p { margin: 0 0 8px; }
+
+/* ---------- miniature ---------- */
+.mini {
+  display: inline-flex; align-items: center; gap: 0; height: 30px; max-width: 100%;
+  background: var(--work); color: var(--ink); border-radius: 6px; box-shadow: var(--shadow);
+  border: 1px solid color-mix(in oklab, var(--ink) 9%, transparent);
+  font-size: 12.5px; white-space: nowrap; overflow: hidden;
+}
+.mini .mgrip { padding: 0 6px 0 10px; height: 100%; display: flex; align-items: center; gap: 12px; cursor: grab; touch-action: none; }
+.mini .mk { color: var(--muted); }
+.mini .mv { font-weight: 560; display: inline-block; text-align: right; }
+.mini .icon-btn { width: 28px; height: 28px; }
+.mini-live { position: absolute; }
+.specimen { position: absolute; left: 40px; top: 372px; display: grid; gap: 8px; justify-items: start; }
+.cap { margin: 0; font-size: 12.5px; color: var(--muted); }
+.cap b { color: var(--ink); font-weight: 560; }
+
+/* sample conditions */
+.conds { position: absolute; left: 40px; bottom: 20px; max-width: 520px; display: grid; gap: 8px; padding: 12px 14px;
+  background: color-mix(in oklab, var(--work) 82%, transparent); border-radius: 8px; border: 1px solid color-mix(in oklab, var(--ink) 9%, transparent); }
+.conds p { margin: 0; font-size: 12.5px; color: var(--muted); }
+.conds p b { color: var(--ink); font-weight: 560; }
+.conds .row { display: flex; flex-wrap: wrap; gap: 8px; }
+.conds .link-btn { color: var(--ink); }
+
+.legendless { margin: 0; }
+
+/* ---------- narrow screens: stack the mock, tools below results ---------- */
+@media (max-width: 900px) {
+  .desk { height: auto; border-radius: 0; }
+  .wall { position: static; display: grid; gap: 20px; padding: 16px 12px 24px; }
+  .panel { position: static; width: 100%; max-width: 420px; height: 640px; order: 1; justify-self: center; }
+  .ovl, .ovl-off { position: relative; left: auto; top: auto; order: 2; width: 100%; max-width: 360px; justify-self: center; }
+  .specimen { position: static; order: 3; justify-self: center; }
+  .conds { position: static; order: 4; }
+  .taskbar { position: relative; grid-template-columns: 1fr; overflow-x: auto; }
+  .apps { display: none; }
+  .tray { grid-column: 1; justify-self: end; }
+}
+@media (max-width: 480px) {
+  .tray-icons { display: none; }
+  .page-head { padding: 14px 14px 10px; }
+  .mini { font-size: 12px; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<header class="page-head">
+  <div>
+    <h1 class="ts-title">SpeedMeter: Worktop</h1>
+    <p>The whole minute is the work: every reading is drawn on one shared clock at matched scales, and the tools sit on its left edge, one row per reading.</p>
+  </div>
+  <div class="page-tools">
+    <p class="sample"><b>Sample data.</b> Seeded and simulated, not readings from this computer.</p>
+    <button class="plain-btn" id="theme" type="button" aria-pressed="false">Light theme</button>
+  </div>
+</header>
+
+<main class="desk" aria-label="Desktop mock-up with SpeedMeter">
+  <div class="wall" id="wall">
+    <!-- floating overlay -->
+    <section class="ovl" id="ovl" aria-label="Floating overlay">
+      <div class="ovl-bar">
+        <div class="grip" id="grip" tabindex="0" role="button" aria-label="Move overlay. Use arrow keys to move.">SpeedMeter <span>overlay</span></div>
+        <button class="icon-btn" id="fold" type="button" aria-label="Fold to one line" title="Fold to one line">
+          <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 7h10"/></svg>
+        </button>
+        <button class="icon-btn" id="ovlClose" type="button" aria-label="Close overlay" title="Close overlay">
+          <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 3l8 8M11 3l-8 8"/></svg>
+        </button>
+      </div>
+      <div class="ovl-body" id="ovlBody"></div>
+      <div class="resize" id="resize" tabindex="0" role="button" aria-label="Resize overlay. Use arrow keys to resize.">
+        <svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M9 3L3 9M9 6.5L6.5 9"/></svg>
+      </div>
+    </section>
+    <div class="mini mini-live" id="miniLive" hidden></div>
+    <div class="ovl-off" id="ovlOff" hidden>
+      <p>The floating overlay is closed.</p>
+      <button class="link-btn" type="button" id="ovlReopen">Show overlay</button>
+    </div>
+
+    <!-- miniature specimen -->
+    <div class="specimen">
+      <p class="cap"><b>Miniature.</b> The overlay folded to one line; unfold with the square button.</p>
+      <div class="mini" id="miniSpec"></div>
+    </div>
+
+    <!-- sample conditions -->
+    <div class="conds" role="group" aria-labelledby="condsT">
+      <p id="condsT"><b>Try sample conditions.</b> These change the simulated computer, not a setting.</p>
+      <div class="row">
+        <button class="link-btn" type="button" id="cPlug">Unplug USB disk</button>
+        <button class="link-btn" type="button" id="cMount">Unmount USB disk</button>
+        <button class="link-btn" type="button" id="cPause">Pause readings</button>
+      </div>
+    </div>
+
+    <!-- the panel -->
+    <section class="panel ts-worktop" id="panel" aria-labelledby="pTitle">
+      <h2 class="title ts-title" id="pTitle">SpeedMeter</h2>
+      <div class="scope num" id="scope" aria-live="polite"></div>
+      <div class="work" id="work">
+        <div class="lanes" id="lanes" role="group" aria-label="Readings of the last minute. Up and down arrows choose a reading, left and right move the time cursor."></div>
+        <form class="settings" id="settings" hidden onsubmit="return false"></form>
+      </div>
+      <div class="tools" id="tools">
+        <div class="cur-label num"><label for="cursor">Time cursor</label><b id="curVal">now</b></div>
+        <div class="cur-ctl">
+          <input type="range" id="cursor" min="-59" max="0" step="1" value="0" aria-describedby="curHelp">
+          <div class="ticks num" aria-hidden="true"><span>−60 s</span><span>−45 s</span><span>−30 s</span><span>−15 s</span><span>now</span></div>
+          <span class="vh" id="curHelp">Moving the cursor holds the minute still so you can read any second. Escape returns to live.</span>
+        </div>
+      </div>
+      <div class="actions" id="actions">
+        <button class="ts-button" type="button" id="openSettings" aria-expanded="false" aria-controls="settings">Settings</button>
+        <button class="link-btn" type="button" id="live" hidden>Back to live</button>
+        <div class="status" id="status" role="status"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- bottom taskbar -->
+  <div class="taskbar" role="group" aria-label="Taskbar (mock-up)">
+    <div class="apps" aria-hidden="true">
+      <span class="app on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 7.5V18a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V9a1 1 0 0 0-1-1h-8l-2-2.5H4a1 1 0 0 0-1 1z"/></svg></span>
+      <span class="app on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.4 2.6 14.6 0 17M12 3.5c-2.6 2.4-2.6 14.6 0 17"/></svg></span>
+      <span class="app"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4.5" width="18" height="15" rx="1.5"/><path d="M7 10l3 2.5L7 15M12 15h5"/></svg></span>
+      <span class="app"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="3.5" width="16" height="17" rx="1.5"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></span>
+      <span class="app"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg></span>
+    </div>
+    <div class="tray">
+      <button class="widget num" id="widget" type="button" aria-expanded="true" aria-controls="panel" aria-label="SpeedMeter. Open details."></button>
+      <span class="tray-icons" aria-hidden="true">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1.5 6a9.5 9.5 0 0 1 13 0M3.8 8.6a6.2 6.2 0 0 1 8.4 0M6.1 11.1a2.9 2.9 0 0 1 3.8 0"/><circle cx="8" cy="13.4" r=".6" fill="currentColor"/></svg>
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 6h2.5L8 3v10l-3.5-3H2zM10.5 5.5a3.5 3.5 0 0 1 0 5M12.5 3.5a6.2 6.2 0 0 1 0 9"/></svg>
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="4.5" width="11.5" height="7" rx="1.2"/><path d="M14.5 7v2"/><rect x="3" y="6" width="6" height="4" fill="currentColor" stroke="none"/></svg>
+      </span>
+      <div class="clock num" id="clock" aria-label="Clock (sample)"></div>
+    </div>
+  </div>
+</main>
+
+<script>
+(() => {
+"use strict";
+const $ = (s, r = document) => r.querySelector(s);
+const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+
+/* ---------- stored choices ---------- */
+const STORE = "speedmeter-worktop-v1";
+const DEF = { stats: true, temps: true, meters: true, overlay: true, mini: false, opacity: 94, interval: 2, signin: false, sel: "net", theme: null, ovl: { x: 40, y: 36, w: 312, h: 290 } };
+const INTERVALS = [0.25, 0.5, 1, 2, 3, 5, 10];
+let S;
+try { S = Object.assign({}, DEF, JSON.parse(localStorage.getItem(STORE) || "{}")); } catch { S = Object.assign({}, DEF); }
+S.ovl = Object.assign({}, DEF.ovl, S.ovl || {});
+const save = () => { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch {} };
+
+/* ---------- theme ---------- */
+const themeBtn = $("#theme");
+function applyTheme() {
+  const t = S.theme || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+  document.documentElement.dataset.theme = t;
+  themeBtn.textContent = t === "dark" ? "Light theme" : "Dark theme";
+  themeBtn.setAttribute("aria-pressed", String(t === "light"));
+}
+themeBtn.addEventListener("click", () => {
+  S.theme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  save(); applyTheme(); renderAll();
+});
+applyTheme();
+
+/* ---------- seeded sample computer ---------- */
+function mulberry32(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const rnd = mulberry32(20261219);
+const jit = (a) => (rnd() - .5) * 2 * a;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const KB = 1024, MB = 1024 * 1024, GB = 1024 ** 3;
+const CLOCK0 = 14 * 3600 + 31 * 60 + 52; // sample clock starts 14:31:52
+let simT = 0;
+const hist = [];
+let rx = 3.41 * GB, tx = 0.412 * GB;
+let cpuT = 58, nvT = null;
+let usb = "mounted"; // mounted | unmounted | unplugged
+let usbPending = false;
+let paused = false, lastReading = 0, realLast = performance.now();
+let d1Free = 221.8, d2Free = 349.7;
+
+function phase(t, a, b) { const c = ((t % 90) + 90) % 90; return c >= a && c < b ? (c - a) / (b - a) : -1; }
+function gen(t, dt) {
+  const burst = phase(t, 18, 34);
+  const bshape = burst < 0 ? 0 : Math.sin(Math.PI * burst) ** .7;
+  const down = Math.max(0, 240 * KB + jit(70 * KB) + bshape * (6.5 * MB + jit(.5 * MB)));
+  const up = Math.max(0, 38 * KB + jit(14 * KB) + bshape * (140 * KB + jit(30 * KB)));
+  const spike = phase(t, 24, 36);
+  const cpu = clamp(14 + jit(5) + (spike < 0 ? 0 : Math.sin(Math.PI * spike) * 52), 1, 100);
+  cpuT += ((50 + cpu * .48) - cpuT) * .22; cpuT += jit(.4);
+  const awake = phase(t, 44, 72) >= 0;
+  const nv = awake ? clamp(36 + jit(10) + Math.sin(t / 3) * 6, 0, 100) : null;
+  if (awake) nvT = nvT == null ? 47 : nvT + ((60 + nv * .12) - nvT) * .15; else nvT = null;
+  const intel = clamp(9 + jit(5) + (awake ? 0 : 4), 0, 100);
+  const mem = 7.0 + bshape * .55 + (spike < 0 ? 0 : .2) + jit(.03);
+  const d1b = clamp(4 + jit(3) + (phase(t, 26, 31) < 0 ? 0 : 55 + jit(8)), 0, 100);
+  const d1 = { busy: d1b, r: d1b * 0.9 * MB + jit(.2 * MB) + .3 * MB, w: d1b * .25 * MB + 60 * KB };
+  let d2;
+  if (usb === "unplugged") d2 = undefined;
+  else if (usb === "unmounted") d2 = null;
+  else {
+    const copy = phase(t, 30, 40);
+    const b = copy < 0 ? 0 : clamp(30 + jit(6), 0, 100);
+    d2 = { busy: b, r: 0, w: b ? b * 1.4 * MB : 0 };
+    if (b) d2Free = Math.max(0, d2Free - d2.w * dt / GB);
+  }
+  rx += down * dt; tx += up * dt;
+  return { t, down, up, cpu, cpuT: clamp(cpuT, 30, 105), nv, nvT: nvT == null ? null : clamp(nvT, 30, 105), intel, mem, d1, d2, d1Free, d2Free };
+}
+for (let i = 59; i >= 0; i--) { simT = -i; hist.push(gen(simT, 1)); }
+simT = 0; lastReading = 0;
+
+/* ---------- formatting ---------- */
+function rate(b) {
+  if (b == null) return "–";
+  if (b < 1000) return Math.round(b) + " B/s";
+  if (b < 1000 * KB) { const k = b / KB; return (k < 10 ? k.toFixed(1) : Math.round(k)) + " KB/s"; }
+  const m = b / MB; return (m < 10 ? m.toFixed(2) : m.toFixed(1)) + " MB/s";
+}
+function bytes(b) { return b >= GB ? (b / GB).toFixed(2) + " GB" : Math.round(b / MB) + " MB"; }
+const pct = (v) => Math.round(v) + " %";
+const deg = (v) => Math.round(v) + " °C";
+function clock(s, secs = true) {
+  s = ((Math.round(s) % 86400) + 86400) % 86400;
+  const h = String(Math.floor(s / 3600)).padStart(2, "0"), m = String(Math.floor(s / 60) % 60).padStart(2, "0"), x = String(s % 60).padStart(2, "0");
+  return secs ? `${h}:${m}:${x}` : `${h}:${m}`;
+}
+const ago = (s) => s <= 0.5 ? "now" : Math.round(s) + " s ago";
+
+/* ---------- lanes ---------- */
+const LANES = [
+  { k: "net", name: "Network", unit: "rate",
+    series: [{ id: "down", label: "Down", get: s => s.down }, { id: "up", label: "Up", get: s => s.up }] },
+  { k: "cpu", name: "Processor", range: [0, 100], grid: [50, 100], unit: "%",
+    series: [{ id: "cpu", label: "Usage", get: s => s.cpu }] },
+  { k: "gpu", name: "Graphics", range: [0, 100], grid: [50, 100], unit: "%",
+    series: [{ id: "nv", label: "NVIDIA", get: s => s.nv }, { id: "intel", label: "Intel", get: s => s.intel }] },
+  { k: "temp", name: "Temperatures", range: [30, 100], grid: [60, 90], unit: "°C", ref: 90,
+    series: [{ id: "cpuT", label: "CPU", get: s => s.cpuT }, { id: "nvT", label: "NVIDIA", get: s => s.nvT }] },
+  { k: "mem", name: "Memory", range: [0, 31], grid: [15.5, 31], unit: "GB",
+    series: [{ id: "mem", label: "Used", get: s => s.mem }] },
+  { k: "d1", name: "CT500P3SSD8", range: [0, 100], grid: [50, 100], unit: "%",
+    series: [{ id: "d1", label: "Busy", get: s => s.d1.busy }] },
+  { k: "d2", name: "SanDisk Optimus GX 7100 1TB", range: [0, 100], grid: [50, 100], unit: "%",
+    series: [{ id: "d2", label: "Busy", get: s => s.d2 ? s.d2.busy : (s.d2 === null ? null : undefined) }] },
+];
+const lanesOn = () => LANES.filter(l => l.k !== "d2" || usb !== "unplugged");
+if (!LANES.some(l => l.k === S.sel)) S.sel = "net";
+
+/* ---------- view state: live or held ---------- */
+let held = null;   // { now, data } frozen copy
+let cursor = 0;    // seconds back from view "now"
+const view = () => held ? held : { now: simT, data: hist };
+function at(data, t) {
+  let best = data[data.length - 1], bd = Infinity;
+  for (let i = data.length - 1; i >= 0; i--) { const d = Math.abs(data[i].t - t); if (d < bd) { bd = d; best = data[i]; } if (data[i].t < t - 2) break; }
+  return best;
+}
+function niceMax(v) { for (const m of [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000]) if (v <= m * MB * .96) return m * MB; return 1000 * MB; }
+function rangeOf(l, data) {
+  if (l.unit !== "rate") return l.range;
+  let mx = 0; for (const s of data) mx = Math.max(mx, s.down, s.up);
+  return [0, niceMax(mx)];
+}
+function fmtVal(l, v) {
+  if (v === undefined) return "–";
+  if (v === null) return l.k === "d2" ? "Not mounted" : "Asleep";
+  if (l.unit === "rate") return rate(v);
+  if (l.unit === "%") return pct(v);
+  if (l.unit === "°C") return deg(v);
+  if (l.unit === "GB") return v.toFixed(1) + " GB";
+  return String(v);
+}
+function scaleLabel(l, v) {
+  if (l.unit === "rate") return Math.round(v / MB) + " MB/s";
+  if (l.unit === "GB") return v.toFixed(1).replace(".0", "") + " GB";
+  return Math.round(v) + (l.unit === "%" ? " %" : " °C");
+}
+
+/* draw a lane trace: returns svg markup */
+function drawTrace(l, w, h, opts) {
+  const { selected, small } = opts;
+  const { now, data } = view();
+  const css = getComputedStyle(document.documentElement);
+  const C = (n) => css.getPropertyValue(n).trim();
+  const accent = C("--accent"), grey = C("--grey"), faint = C("--faint"), grid = C("--grid"), muted = C("--muted"), hot = C("--hot"), work = C("--work");
+  const pad = 7, top = selected ? 16 : 3, bot = selected ? 4 : 3;
+  const [lo, hi] = rangeOf(l, data);
+  const X = (t) => pad + (1 - (now - t) / 60) * (w - pad * 2);
+  const Y = (v) => top + (1 - (clamp(v, lo, hi) - lo) / (hi - lo)) * (h - top - bot);
+  const win = data.filter(s => s.t > now - 60.01 && s.t <= now + .001);
+  let out = "";
+  // grid: quieter than the signal
+  const gl = l.unit === "rate" ? [hi / 2, hi] : l.grid;
+  if (selected) {
+    for (const g of gl) {
+      const y = Y(g);
+      const isRef = l.ref === g;
+      out += `<line x1="${pad}" x2="${w - pad}" y1="${y}" y2="${y}" stroke="${isRef ? hot : grid}" stroke-width="1" ${isRef ? 'stroke-dasharray="3 3"' : ""}/>`;
+      out += `<text x="${pad}" y="${y - 4}" font-size="11" fill="${isRef ? hot : muted}">${scaleLabel(l, g)}${isRef ? " line" : ""}</text>`;
+    }
+    out += `<line x1="${pad}" x2="${w - pad}" y1="${Y(lo)}" y2="${Y(lo)}" stroke="${grid}" stroke-width="1"/>`;
+  } else {
+    out += `<line x1="${pad}" x2="${w - pad}" y1="${Y(lo) + .5}" y2="${Y(lo) + .5}" stroke="${grid}" stroke-width="1"/>`;
+  }
+  // series, back to front: secondary first
+  const ser = l.series.slice().reverse();
+  const ends = [];
+  ser.forEach((s, ri) => {
+    const primary = ri === ser.length - 1;
+    let d = "", pen = false, gaps = [], gapStart = null, lastPt = null, area = "", areaStart = null;
+    for (const p of win) {
+      const v = s.get(p);
+      if (v == null) {
+        if (pen) { area += ` L${lastPt[0]},${Y(lo)} Z`; }
+        pen = false;
+        if (v === null && gapStart == null) gapStart = X(p.t);
+        continue;
+      }
+      if (gapStart != null) { gaps.push([gapStart, X(p.t)]); gapStart = null; }
+      const x = X(p.t), y = Y(v);
+      d += (pen ? "L" : "M") + x.toFixed(1) + "," + y.toFixed(1);
+      area += pen ? ` L${x.toFixed(1)},${y.toFixed(1)}` : ` M${x.toFixed(1)},${Y(lo)} L${x.toFixed(1)},${y.toFixed(1)}`;
+      pen = true; lastPt = [x, y, v, p.t];
+    }
+    if (pen && lastPt) area += ` L${lastPt[0]},${Y(lo)} Z`;
+    if (gapStart != null) gaps.push([gapStart, X(now)]);
+    const emph = selected && primary;
+    const col = emph ? accent : (primary ? grey : faint);
+    const sw = emph ? 2.6 : (primary ? (small ? 1.4 : 1.6) : 1.2);
+    if (emph && area) out += `<path d="${area}" fill="url(#fade-${l.k})" stroke="none"/>`;
+    // unavailable spans: a dotted floor, named when there is room
+    for (const [a, b] of gaps) {
+      out += `<line x1="${a}" x2="${b}" y1="${Y(lo) - 1.5}" y2="${Y(lo) - 1.5}" stroke="${muted}" stroke-width="1.2" stroke-dasharray="1 3"/>`;
+      if (selected && b - a > 56) out += `<text x="${(a + b) / 2}" y="${Y(lo) - 6}" font-size="11" fill="${muted}" text-anchor="middle">${s.label} ${l.k === "d2" ? "not mounted" : "asleep"}</text>`;
+    }
+    if (d) out += `<path d="${d}" fill="none" stroke="${col}" stroke-width="${sw}" stroke-linejoin="round" stroke-linecap="round"/>`;
+    if (selected && lastPt && Math.abs(lastPt[3] - now) < 1.5) ends.push({ s, primary, pt: lastPt, col: primary ? accent : muted });
+    else if (selected) ends.push({ s, primary, pt: null, col: muted });
+  });
+  // over-reference spans for temperatures
+  if (selected && l.ref != null) {
+    const s0 = l.series[0];
+    for (const p of win) { const v = s0.get(p); if (v != null && v > l.ref) out += `<circle cx="${X(p.t)}" cy="${Y(v)}" r="2.4" fill="${hot}"/>`; }
+  }
+  if (selected) {
+    // the point that carries the finding: peak of the primary series
+    const pk = peakOf(l, win);
+    const prim = ends.find(e => e.primary);
+    if (pk && prim && prim.pt && (now - pk.t) > 6 && pk.v > 0) {
+      const x = X(pk.t), y = Y(pk.v);
+      const anchor = x > w - 110 ? "end" : x < 80 ? "start" : "middle";
+      const ty = Math.max(11, y - 9);
+      out += `<line x1="${x}" x2="${x}" y1="${y - 3}" y2="${ty + 3}" stroke="${muted}" stroke-width="1"/>`;
+      out += `<circle cx="${x}" cy="${y}" r="3" fill="${work}" stroke="${accent}" stroke-width="1.6"/>`;
+      out += `<text x="${x}" y="${ty}" font-size="11.5" fill="${C("--ink")}" text-anchor="${anchor}" font-weight="560">Peak ${fmtVal(l, pk.v)}</text>`;
+    }
+    // direct labels at the end of each series, no legend
+    let placed = [];
+    ends.sort((a, b) => (b.primary ? 1 : 0) - (a.primary ? 1 : 0));
+    for (const e of ends) {
+      if (!e.pt) continue;
+      let y = e.pt[1] - 8;
+      for (const p of placed) if (Math.abs(p - y) < 14) y = p + (y >= p ? 14 : -14);
+      y = clamp(y, 11, h - 2);
+      placed.push(y);
+      out += `<text x="${w - pad - 8}" y="${y}" font-size="11.5" fill="${e.col}" text-anchor="end" font-weight="${e.primary ? 600 : 500}">${e.s.label} ${fmtVal(l, e.pt[2])}</text>`;
+      if (e.primary) out += `<circle cx="${e.pt[0]}" cy="${e.pt[1]}" r="8" fill="${accent}" fill-opacity=".16"/><circle cx="${e.pt[0]}" cy="${e.pt[1]}" r="4" fill="${accent}" stroke="${work}" stroke-width="1.5"/>`;
+      else out += `<circle cx="${e.pt[0]}" cy="${e.pt[1]}" r="2.5" fill="${grey}"/>`;
+    }
+  }
+  // the time cursor, marked in place on every lane
+  if (held && cursor > 0) {
+    const cx = X(now - cursor);
+    out += `<line x1="${cx}" x2="${cx}" y1="0" y2="${h}" stroke="${C("--ink")}" stroke-width="1" stroke-opacity=".75"/>`;
+    if (selected) {
+      const p = at(win, now - cursor), v = l.series[0].get(p);
+      if (v != null) out += `<circle cx="${cx}" cy="${Y(v)}" r="3.6" fill="${C("--ink")}" stroke="${work}" stroke-width="1.5"/>`;
+    }
+  }
+  const defs = selected ? `<defs><linearGradient id="fade-${l.k}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${accent}" stop-opacity=".22"/><stop offset="1" stop-color="${accent}" stop-opacity="0"/></linearGradient></defs>` : "";
+  return `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true" focusable="false">${defs}${out}</svg>`;
+}
+function peakOf(l, win) {
+  let pk = null;
+  for (const p of win) { const v = l.series[0].get(p); if (v != null && (!pk || v > pk.v)) pk = { v, t: p.t }; }
+  return pk;
+}
+
+/* sentence the selected lane is about */
+function finding(l) {
+  const { now, data } = view();
+  const win = data.filter(s => s.t > now - 60.01 && s.t <= now + .001);
+  const pk = peakOf(l, win);
+  const cur = at(win, now - cursor);
+  if (l.k === "net") {
+    if (!pk) return "No network readings yet.";
+    const p = (now - pk.t) <= 2 ? "is at its peak for the minute" : `peaked at ${rate(pk.v)}, ${ago(now - pk.t)}`;
+    return `Download ${p}. <span>Shared scale 0 to ${scaleLabel(l, rangeOf(l, win)[1])}.</span>`;
+  }
+  if (l.k === "cpu") return `Processor peaked at ${pct(pk.v)}, ${ago(now - pk.t)}. <span>Now ${pct(cur.cpu)}.</span>`;
+  if (l.k === "gpu") {
+    const awake = win.filter(p => p.nv != null).length, n = win.length || 1;
+    const secs = Math.round(awake / n * 60);
+    if (cur.nv == null) return `NVIDIA GPU is asleep; it was awake ${secs} s of this minute. <span>Intel GPU active ${pct(cur.intel)}.</span>`;
+    return `NVIDIA GPU is awake at ${pct(cur.nv)}. <span>Awake ${secs} s of this minute.</span>`;
+  }
+  if (l.k === "temp") {
+    const over = win.filter(p => p.cpuT > 90).length;
+    return `Processor reached ${deg(pk.v)}, ${ago(now - pk.t)}. <span>${over ? `Above 90 °C for ${over} readings.` : "It stayed below 90 °C."}</span>`;
+  }
+  if (l.k === "mem") {
+    let lo = Infinity, hi = 0; win.forEach(p => { lo = Math.min(lo, p.mem); hi = Math.max(hi, p.mem); });
+    return `Memory used ${lo.toFixed(1)} to ${hi.toFixed(1)} GB this minute. <span>Scale is the full 31.0 GB.</span>`;
+  }
+  if (l.k === "d1") return `CT500P3SSD8 was busy up to ${pct(pk.v)}, ${ago(now - pk.t)}. <span>Holds the system.</span>`;
+  if (l.k === "d2") {
+    if (usb === "unmounted") return `SanDisk Optimus GX 7100 1TB is plugged in but not mounted. <span>No readings until it is mounted.</span>`;
+    if (usbPending) return `SanDisk Optimus GX 7100 1TB: waiting for its first reading.`;
+    const idle = win.filter(p => p.d2 && p.d2.busy === 0).length;
+    return `SanDisk Optimus GX 7100 1TB was idle (0 %) for ${idle} of ${win.length} readings. <span>Busy up to ${pct(pk ? pk.v : 0)}.</span>`;
+  }
+  return "";
+}
+
+/* tool cell text for each lane (the identifier repeated in list and detail) */
+function toolText(l, p) {
+  const sel = S.sel === l.k;
+  const v = (a) => `<span class="v num">${a}</span>`, sub = (a) => `<span class="sub num">${a}</span>`;
+  switch (l.k) {
+    case "net": return v(rate(p.down)) + sub("Up " + rate(p.up));
+    case "cpu": return v(pct(p.cpu)) + sub(deg(p.cpuT));
+    case "gpu": return v(p.nv == null ? "Asleep" : "NVIDIA " + pct(p.nv)) + sub("Intel " + pct(p.intel));
+    case "temp": return v("CPU " + deg(p.cpuT)) + sub(p.nvT == null ? "NVIDIA asleep" : "NVIDIA " + deg(p.nvT));
+    case "mem": return v(p.mem.toFixed(1) + " GB") + sub("of 31.0 GB");
+    case "d1": return v(pct(p.d1.busy) + " busy") + sub(p.d1Free.toFixed(1) + " GB free");
+    case "d2":
+      if (usb === "unmounted") return v("Not mounted") + sub("no readings");
+      if (usbPending || !p.d2) return v("Waiting") + sub("first reading");
+      return v(pct(p.d2.busy) + " busy") + sub(p.d2Free.toFixed(1) + " GB free");
+  }
+  return "";
+}
+
+/* inspector facts beside the selection */
+function meter(used, total, unitText, freeText) {
+  const f = clamp(used / total, 0, 1) * 100;
+  return `<div class="meter"><div class="meter-txt num"><span><b>${unitText}</b></span><span>${freeText}</span></div><div class="meter-track" role="img" aria-label="${unitText}"><i style="width:${f.toFixed(1)}%"></i></div></div>`;
+}
+function facts(l, p) {
+  const fx = (a) => `<dl class="facts num">${a}</dl>`;
+  const f = (k, v, wide) => `<div${wide ? ' class="wide"' : ""}><dt>${k}</dt><dd>${v}</dd></div>`;
+  switch (l.k) {
+    case "net": return fx(f("Received today", bytes(rx)) + f("Sent today", bytes(tx))) + `<p class="note">Today’s totals reset at midnight.</p>`;
+    case "cpu": return fx(f("Usage", pct(p.cpu)) + f("Temperature", deg(p.cpuT)));
+    case "gpu": return fx(f("NVIDIA GeForce RTX 4070 Laptop GPU", p.nv == null ? "Asleep: powered down, no reading" : `${pct(p.nv)}, ${deg(p.nvT)}`, true) + f("Intel GPU active time", pct(p.intel)) + f("Intel temperature", "No sensor"));
+    case "temp": return fx(f("Processor", deg(p.cpuT)) + f("NVIDIA GPU", p.nvT == null ? "Asleep, no reading" : deg(p.nvT))) + `<p class="note">The dashed line marks 90 °C so peaks can be judged against it.</p>`;
+    case "mem": return meter(p.mem, 31, `${p.mem.toFixed(1)} of 31.0 GB used`, `${(31 - p.mem).toFixed(1)} GB free`);
+    case "d1": return fx(f("Read", rate(p.d1.r)) + f("Write", rate(p.d1.w))) + meter(457.4 - p.d1Free, 457.4, `${p.d1Free.toFixed(1)} GB free of 457.4 GB`, "internal NVMe, system");
+    case "d2":
+      if (usb === "unmounted") return `<p class="note">Plugged in over USB but not mounted, so read, write, busy and free space are unknown.</p>`;
+      if (!p.d2) return `<p class="note">Waiting for the first reading.</p>`;
+      return fx(f("Read", rate(p.d2.r)) + f("Write", rate(p.d2.w))) + meter(931.5 - p.d2Free, 931.5, `${p.d2Free.toFixed(1)} GB free of 931.5 GB`, "USB");
+  }
+  return "";
+}
+function ctxTool(l) {
+  if (l.k === "temp") return `<label class="ctx"><input type="checkbox" class="switch switch-sm" data-set="temps" role="switch"${S.temps ? " checked" : ""}> Temperatures in taskbar and overlay</label>`;
+  if (l.k === "net") return "";
+  return `<label class="ctx"><input type="checkbox" class="switch switch-sm" data-set="stats" role="switch"${S.stats ? " checked" : ""}> System stats in taskbar</label>`;
+}
+
+/* ---------- panel lanes DOM ---------- */
+const lanesEl = $("#lanes"), workEl = $("#work");
+let laneEls = {};
+function buildLanes() {
+  const focusedKey = document.activeElement && document.activeElement.closest && document.activeElement.closest(".lane") ? document.activeElement.closest(".lane").dataset.k : null;
+  const on = lanesOn();
+  if (!on.some(l => l.k === S.sel)) { S.sel = on[Math.min(on.length - 1, LANES.findIndex(l => l.k === S.sel))].k; save(); }
+  lanesEl.innerHTML = "";
+  laneEls = {};
+  for (const l of on) {
+    const sel = l.k === S.sel;
+    const lane = document.createElement("div");
+    lane.className = "lane" + (sel ? " sel" : "");
+    lane.dataset.k = l.k;
+    lane.innerHTML = (sel ? `<p class="lane-find" id="find" aria-live="off"></p>` : "") +
+      `<button type="button" class="lane-tool" aria-pressed="${sel}" tabindex="${sel ? 0 : -1}" aria-describedby="${sel ? "find" : ""}"><span class="nm">${l.name}</span><span class="val"></span></button>` +
+      `<div class="lane-trace"></div>` +
+      (sel ? `<div class="insp"><div class="facts-box"></div>${ctxTool(l)}</div>` : "");
+    lanesEl.appendChild(lane);
+    laneEls[l.k] = { lane, val: $(".val", lane), trace: $(".lane-trace", lane), find: $(".lane-find", lane), facts: $(".facts-box", lane) };
+    $(".lane-tool", lane).addEventListener("click", () => select(l.k, false));
+  }
+  if (focusedKey) { const k = laneEls[focusedKey] ? focusedKey : S.sel; $(".lane-tool", laneEls[k].lane).focus({ preventScroll: true }); }
+  bindCtx();
+}
+function select(k, focus) {
+  if (S.sel === k) { if (focus) $(".lane-tool", laneEls[k].lane).focus(); return; }
+  S.sel = k; save();
+  const top = workEl.scrollTop;
+  buildLanes(); renderPanel(); renderOverlay();
+  workEl.scrollTop = top;
+  const b = $(".lane-tool", laneEls[k].lane);
+  b.focus({ preventScroll: true });
+  b.scrollIntoView({ block: "nearest" });
+}
+lanesEl.addEventListener("keydown", (e) => {
+  const on = lanesOn().map(l => l.k), i = on.indexOf(S.sel);
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    select(on[clamp(i + (e.key === "ArrowDown" ? 1 : -1), 0, on.length - 1)], true);
+  } else if (e.key === "Home" || e.key === "End") {
+    e.preventDefault(); select(on[e.key === "Home" ? 0 : on.length - 1], true);
+  } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+    e.preventDefault(); setCursor(cursor + (e.key === "ArrowLeft" ? 1 : -1));
+  }
+});
+
+function renderPanel() {
+  const { now, data } = view();
+  const p = at(data, now - cursor);
+  for (const l of lanesOn()) {
+    const E = laneEls[l.k]; if (!E) continue;
+    const sel = l.k === S.sel;
+    E.val.innerHTML = toolText(l, p);
+    const w = Math.max(120, Math.round(E.trace.clientWidth - 22));
+    E.trace.innerHTML = drawTrace(l, w, sel ? 118 : 30, { selected: sel });
+    if (sel) {
+      E.find.innerHTML = finding(l);
+      E.facts.innerHTML = facts(l, p);
+    }
+  }
+  workEl.classList.toggle("stale", stale());
+  renderScope();
+}
+function stale() { return paused && (performance.now() - realLast) > 2500; }
+function renderScope() {
+  const sc = $("#scope");
+  const iv = INTERVALS[S.interval];
+  if (!$("#settings").hidden) { sc.innerHTML = `Changes apply at once<br>and can be undone`; return; }
+  const { now } = view();
+  let line2;
+  if (held) line2 = `<span class="held">Held at ${clock(CLOCK0 + now - cursor)}</span> · ${cursor} s back`;
+  else if (stale()) line2 = `<b>No reading for ${Math.round((performance.now() - realLast) / 1000)} s</b> · last shown`;
+  else line2 = `Live <b>${clock(CLOCK0 + simT)}</b>`;
+  const name = (LANES.find(l => l.k === S.sel) || {}).name || "";
+  sc.innerHTML = `Last minute, every ${iv < 1 ? iv + " s" : iv + " s"}<br>${line2}`;
+  $("#curVal").textContent = cursor === 0 ? "now" : `−${cursor} s`;
+  $("#live").hidden = !held;
+  $("#cursor").value = String(-cursor);
+  $("#cursor").setAttribute("aria-valuetext", cursor === 0 ? "now, live" : `${cursor} seconds ago, ${clock(CLOCK0 + now - cursor)}, ${name} ${fmtVal(LANES.find(l => l.k === S.sel), LANES.find(l => l.k === S.sel).series[0].get(at(view().data, now - cursor)))}`);
+}
+
+/* ---------- time cursor: hold the work still ---------- */
+function setCursor(c) {
+  c = clamp(Math.round(c), 0, 59);
+  if (c === 0) { held = null; cursor = 0; }
+  else { if (!held) held = { now: simT, data: hist.slice() }; cursor = c; }
+  renderPanel(); renderOverlay();
+}
+$("#cursor").addEventListener("input", (e) => setCursor(-Number(e.target.value)));
+$("#live").addEventListener("click", () => { setCursor(0); $("#cursor").focus(); });
+
+/* ---------- taskbar widget ---------- */
+const ico = {
+  down: '<svg viewBox="0 0 11 11" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M5.5 1.5v6M3 5l2.5 2.5L8 5M2 9.5h7"/></svg>',
+  up: '<svg viewBox="0 0 11 11" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M5.5 8V2M3 4.5L5.5 2 8 4.5M2 9.5h7"/></svg>',
+};
+function wStat(k, v, frac, k2, v2, wch) {
+  const m = S.meters && frac != null ? `<span class="w-meter" aria-hidden="true"><i style="height:${(clamp(frac, 0, 1) * 100).toFixed(0)}%"></i></span>` : "";
+  return `<span class="w-stat">${m}<span class="w-col"><span class="w-row"><span class="w-k">${k}</span><span class="w-v2" style="min-width:${wch}ch">${v}</span></span><span class="w-row">${k2 ? `<span class="w-k">${k2}</span>` : ""}<span class="w-v2" style="min-width:${wch}ch">${v2}</span></span></span></span>`;
+}
+function renderWidget() {
+  const p = hist[hist.length - 1];
+  let h = `<span class="w-col w-net"><span class="w-row">${ico.down}<span class="w-v">${rate(p.down)}</span></span><span class="w-row">${ico.up}<span class="w-v">${rate(p.up)}</span></span></span>`;
+  if (S.stats) {
+    h += wStat("CPU", pct(p.cpu), p.cpu / 100, "", S.temps ? deg(p.cpuT) : "", 4.6);
+    h += wStat("GPU", p.nv == null ? '<i class="w-off">asleep</i>' : pct(p.nv), p.nv == null ? 0 : p.nv / 100, "Intel", pct(p.intel), 4.6);
+    h += wStat("Mem", p.mem.toFixed(1), p.mem / 31, "of", "31.0", 3.6);
+    h += wStat("SSD", pct(p.d1.busy), p.d1.busy / 100, "USB", usb === "mounted" && p.d2 ? pct(p.d2.busy) : (usb === "unmounted" ? "off" : "–"), 4.6);
+  }
+  const W = $("#widget");
+  W.innerHTML = h;
+  W.setAttribute("aria-label", `SpeedMeter: download ${rate(p.down)}, upload ${rate(p.up)}. ${W.getAttribute("aria-expanded") === "true" ? "Close" : "Open"} details.`);
+  $("#clock").innerHTML = `${clock(CLOCK0 + simT, false)}<br>19/12/2026`;
+}
+
+/* ---------- overlay + miniature ---------- */
+const OV = ["net", "cpu", "gpu", "mem", "d1", "d2"];
+function ovValue(k, p) {
+  switch (k) {
+    case "net": return rate(p.down);
+    case "cpu": return pct(p.cpu) + (S.temps ? " · " + deg(p.cpuT) : "");
+    case "gpu": return p.nv == null ? "asleep" : pct(p.nv) + (S.temps && p.nvT != null ? " · " + deg(p.nvT) : "");
+    case "mem": return p.mem.toFixed(1) + " / 31 GB";
+    case "d1": return pct(p.d1.busy);
+    case "d2": return usb === "unmounted" ? "not mounted" : p.d2 ? pct(p.d2.busy) : "waiting";
+  }
+}
+const OVN = { net: "Down", cpu: "Processor", gpu: "NVIDIA", mem: "Memory", d1: "CT500 SSD", d2: "SanDisk USB" };
+function renderOverlay() {
+  const p = hist[hist.length - 1];
+  const body = $("#ovlBody");
+  if (!$("#ovl").hidden) {
+    const ks = OV.filter(k => k !== "d2" || usb !== "unplugged");
+    const savedHeld = held; held = null; const savedCur = cursor; cursor = 0; // overlay is always live
+    let h = "";
+    for (const k of ks) {
+      const l = LANES.find(x => x.k === k);
+      h += `<div class="o-lane${k === S.sel ? " sel" : ""}" data-k="${k}"><div class="o-tool"><span class="nm">${OVN[k]}</span><span class="v num">${ovValue(k, p)}</span></div><div class="o-trace"></div></div>`;
+    }
+    body.innerHTML = h;
+    body.querySelectorAll(".o-lane").forEach(el => {
+      const l = LANES.find(x => x.k === el.dataset.k);
+      const tr = $(".o-trace", el);
+      const w = Math.max(60, tr.clientWidth - 18), hh = Math.max(14, tr.clientHeight - 8);
+      tr.innerHTML = drawTrace(l, w, hh, { selected: false, small: true }).replace(/stroke="([^"]+)" stroke-width="1.4"/, el.classList.contains("sel") ? `stroke="${getComputedStyle(document.documentElement).getPropertyValue("--accent").trim()}" stroke-width="2"` : 'stroke="$1" stroke-width="1.4"');
+    });
+    held = savedHeld; cursor = savedCur;
+  }
+  const mini = miniHTML(p);
+  $("#miniSpec").innerHTML = mini.replace('data-act="unfold"', 'data-act="spec"');
+  if (!$("#miniLive").hidden) $("#miniLive").innerHTML = mini;
+}
+function miniHTML(p) {
+  const it = (k, v, wch) => `<span><span class="mk">${k}</span> <span class="mv num" style="min-width:${wch}ch">${v}</span></span>`;
+  let h = `<span class="mgrip" data-grip>${it("Down", rate(p.down), 8.4)}${it("Up", rate(p.up), 8.4)}${it("CPU", pct(p.cpu) + (S.temps ? " " + deg(p.cpuT) : ""), S.temps ? 9.5 : 4.4)}${it("GPU", p.nv == null ? "asleep" : pct(p.nv), 5.2)}${it("Mem", p.mem.toFixed(1) + " GB", 6.4)}</span>`;
+  h += `<button class="icon-btn" type="button" data-act="unfold" aria-label="Unfold overlay" title="Unfold overlay"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2.5" y="2.5" width="9" height="9" rx="1"/></svg></button>`;
+  return h;
+}
+
+function placeOverlay() {
+  const o = $("#ovl"), wall = $("#wall");
+  const narrow = matchMedia("(max-width: 900px)").matches;
+  const W = wall.clientWidth, H = wall.clientHeight;
+  S.ovl.w = clamp(S.ovl.w, 240, 460); S.ovl.h = clamp(S.ovl.h, 200, 460);
+  S.ovl.x = clamp(S.ovl.x, 0, Math.max(0, W - S.ovl.w)); S.ovl.y = clamp(S.ovl.y, 0, Math.max(0, H - 40));
+  if (!narrow) { o.style.left = S.ovl.x + "px"; o.style.top = S.ovl.y + "px"; o.style.width = S.ovl.w + "px"; }
+  else { o.style.left = o.style.top = o.style.width = ""; }
+  o.style.height = S.ovl.h + "px";
+  const m = $("#miniLive");
+  if (!narrow) { m.style.left = S.ovl.x + "px"; m.style.top = S.ovl.y + "px"; }
+  o.style.opacity = m.style.opacity = String(S.opacity / 100);
+}
+function applyOverlayState() {
+  $("#ovl").hidden = !S.overlay || S.mini;
+  $("#miniLive").hidden = !S.overlay || !S.mini;
+  $("#ovlOff").hidden = S.overlay;
+  placeOverlay(); renderOverlay();
+}
+// drag (pointer) and move (keys)
+function dragger(handle, onMove) {
+  handle.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || e.target.closest("button")) return;
+    const sx = e.clientX, sy = e.clientY, ox = S.ovl.x, oy = S.ovl.y, ow = S.ovl.w, oh = S.ovl.h;
+    handle.setPointerCapture(e.pointerId);
+    const mv = (ev) => onMove(ev.clientX - sx, ev.clientY - sy, ox, oy, ow, oh);
+    const up = () => { handle.removeEventListener("pointermove", mv); handle.removeEventListener("pointerup", up); save(); };
+    handle.addEventListener("pointermove", mv); handle.addEventListener("pointerup", up);
+  });
+}
+const moveTo = (dx, dy, ox, oy) => { S.ovl.x = ox + dx; S.ovl.y = oy + dy; placeOverlay(); };
+const sizeTo = (dx, dy, ox, oy, ow, oh) => { S.ovl.w = ow + dx; S.ovl.h = oh + dy; placeOverlay(); renderOverlay(); };
+dragger($("#grip"), moveTo);
+dragger($("#resize"), sizeTo);
+$("#miniLive").addEventListener("pointerdown", (e) => { if (!e.target.closest("[data-grip]")) return; });
+dragger($("#miniLive"), moveTo);
+function keyNudge(fn) {
+  return (e) => {
+    const step = e.shiftKey ? 40 : 10;
+    const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+    if (!d) return; e.preventDefault(); fn(d[0], d[1], S.ovl.x, S.ovl.y, S.ovl.w, S.ovl.h); save();
+  };
+}
+$("#grip").addEventListener("keydown", keyNudge(moveTo));
+$("#resize").addEventListener("keydown", keyNudge(sizeTo));
+$("#fold").addEventListener("click", () => { change("mini", true, "Overlay folded to one line."); $("#miniLive [data-act=unfold]").focus(); });
+$("#miniLive").addEventListener("click", (e) => { if (e.target.closest("[data-act=unfold]")) { change("mini", false, "Overlay unfolded."); $("#fold").focus(); } });
+$("#miniSpec").addEventListener("click", (e) => { if (e.target.closest("[data-act=spec]")) { change("overlay", true); change("mini", false, "Overlay unfolded."); $("#fold").focus(); } });
+$("#ovlClose").addEventListener("click", () => { change("overlay", false, "Overlay closed."); $("#ovlReopen").focus(); });
+$("#ovlReopen").addEventListener("click", () => { change("overlay", true, "Overlay shown."); $("#grip").focus(); });
+
+/* ---------- settings: own view, preview with undo ---------- */
+const SET_HTML = () => `
+<fieldset class="set-group"><legend>Taskbar</legend><div class="set-rows">
+  <div class="set-row"><label for="s-stats">System stats</label><input class="switch" id="s-stats" type="checkbox" role="switch" data-set="stats"><small>Processor, graphics, memory and disks next to network speed.</small></div>
+  <div class="set-row"><label for="s-temps">Temperatures</label><input class="switch" id="s-temps" type="checkbox" role="switch" data-set="temps"><small>Also used by the overlay.</small></div>
+  <div class="set-row"><label for="s-meters">0–100 % indicators</label><input class="switch" id="s-meters" type="checkbox" role="switch" data-set="meters"><small>A small fill beside each stat.</small></div>
+</div></fieldset>
+<fieldset class="set-group"><legend>Floating overlay</legend><div class="set-rows">
+  <div class="set-row"><label for="s-overlay">Show overlay</label><input class="switch" id="s-overlay" type="checkbox" role="switch" data-set="overlay"><small>Always on top; independent of the taskbar.</small></div>
+  <div class="set-row"><label for="s-mini">One-line miniature</label><input class="switch" id="s-mini" type="checkbox" role="switch" data-set="mini"><small>Same as the fold button on the overlay.</small></div>
+  <div class="set-row range"><label for="s-opacity">Opacity</label><output id="o-opacity" for="s-opacity" class="num"></output><input id="s-opacity" type="range" min="20" max="100" step="5" data-set="opacity"><span class="scale num" aria-hidden="true"><span>20 %</span><span>100 %</span></span></div>
+</div></fieldset>
+<fieldset class="set-group"><legend>Readings</legend><div class="set-rows">
+  <div class="set-row range"><label for="s-interval">Refresh every</label><output id="o-interval" for="s-interval" class="num"></output><input id="s-interval" type="range" min="0" max="${INTERVALS.length - 1}" step="1" data-set="interval"><span class="scale num" aria-hidden="true"><span>0.25 s</span><span>10 s</span></span></div>
+</div></fieldset>
+<fieldset class="set-group"><legend>Startup</legend><div class="set-rows">
+  <div class="set-row"><label for="s-signin">Start at sign-in</label><input class="switch" id="s-signin" type="checkbox" role="switch" data-set="signin"><small>On Windows this installs a copy into Program Files.</small></div>
+</div></fieldset>`;
+const setEl = $("#settings");
+setEl.innerHTML = SET_HTML();
+const NAMES = { stats: "System stats in taskbar", temps: "Temperatures", meters: "0–100 % indicators", overlay: "Floating overlay", mini: "One-line miniature", signin: "Start at sign-in" };
+let undoFn = null, statusTimer = 0;
+function say(msg, undo) {
+  const st = $("#status");
+  st.innerHTML = "";
+  if (!msg) return;
+  st.append(document.createTextNode(msg + " "));
+  undoFn = undo || null;
+  if (undo) {
+    const b = document.createElement("button"); b.type = "button"; b.textContent = "Undo";
+    b.addEventListener("click", () => { const f = undoFn; undoFn = null; say(""); f && f(); });
+    st.append(b);
+  }
+  clearTimeout(statusTimer); statusTimer = setTimeout(() => { if (!st.contains(document.activeElement)) st.innerHTML = ""; }, 9000);
+}
+function change(key, val, msg) {
+  const prev = S[key];
+  if (prev === val) return;
+  S[key] = val; save(); syncControls(); applyAll();
+  const text = msg || (typeof val === "boolean" ? `${NAMES[key]} ${val ? "on" : "off"}.` : "");
+  if (text) say(text, () => { S[key] = prev; save(); syncControls(); applyAll(); say(`${NAMES[key] || "Change"} restored.`); });
+}
+function syncControls() {
+  document.querySelectorAll("[data-set]").forEach(inp => {
+    const k = inp.dataset.set;
+    if (inp.type === "checkbox") inp.checked = !!S[k]; else inp.value = String(S[k]);
+  });
+  $("#o-opacity").textContent = S.opacity + " %";
+  const iv = INTERVALS[S.interval]; $("#o-interval").textContent = iv + " s";
+  $("#s-interval").setAttribute("aria-valuetext", iv + " seconds");
+  $("#s-opacity").setAttribute("aria-valuetext", S.opacity + " percent");
+}
+function bindCtx() {
+  document.querySelectorAll(".insp [data-set]").forEach(inp => inp.addEventListener("change", () => change(inp.dataset.set, inp.checked)));
+}
+setEl.addEventListener("change", (e) => {
+  const inp = e.target.closest("[data-set]"); if (!inp) return;
+  const k = inp.dataset.set;
+  if (inp.type === "checkbox") change(k, inp.checked);
+  else { const prev = S[k]; const v = Number(inp.value); S[k] = v; save(); syncControls(); applyAll();
+    say(k === "opacity" ? `Overlay opacity ${v} %.` : `Refresh every ${INTERVALS[v]} s.`, () => { S[k] = prev; save(); syncControls(); applyAll(); say("Restored."); });
+    if (k === "interval") restartTick(); }
+});
+setEl.addEventListener("input", (e) => {
+  const inp = e.target;
+  if (inp.dataset.set === "opacity") { S.opacity = Number(inp.value); syncControls(); placeOverlay(); }
+  if (inp.dataset.set === "interval") { $("#o-interval").textContent = INTERVALS[Number(inp.value)] + " s"; }
+});
+let laneScroll = 0;
+function openSettings() {
+  laneScroll = workEl.scrollTop;
+  lanesEl.hidden = true; setEl.hidden = false; $("#tools").hidden = true;
+  const b = $("#openSettings"); b.textContent = "Done"; b.setAttribute("aria-expanded", "true");
+  workEl.scrollTop = 0; renderScope(); syncControls();
+  $("#s-stats").focus();
+}
+function closeSettings() {
+  setEl.hidden = true; lanesEl.hidden = false; $("#tools").hidden = false;
+  const b = $("#openSettings"); b.textContent = "Settings"; b.setAttribute("aria-expanded", "false");
+  buildLanes(); renderPanel(); workEl.scrollTop = laneScroll; b.focus();
+}
+$("#openSettings").addEventListener("click", () => setEl.hidden ? openSettings() : closeSettings());
+
+/* ---------- panel open/close from the widget ---------- */
+const panel = $("#panel"), widget = $("#widget");
+widget.addEventListener("click", () => {
+  const open = panel.hidden;
+  panel.hidden = !open; widget.setAttribute("aria-expanded", String(open));
+  if (open) {
+    panel.classList.remove("opening"); void panel.offsetWidth; panel.classList.add("opening");
+    renderPanel(); workEl.scrollTop = laneScroll;
+    (laneEls[S.sel] ? $(".lane-tool", laneEls[S.sel].lane) : $("#openSettings")).focus();
+  } else laneScroll = workEl.scrollTop;
+  renderWidget();
+});
+panel.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  if (!setEl.hidden) { e.preventDefault(); closeSettings(); return; }
+  if (held) { e.preventDefault(); setCursor(0); return; }
+  e.preventDefault(); laneScroll = workEl.scrollTop; panel.hidden = true; widget.setAttribute("aria-expanded", "false"); renderWidget(); widget.focus();
+});
+
+/* ---------- sample conditions ---------- */
+function setUsb(state) {
+  usb = state;
+  if (state === "mounted") usbPending = true;
+  $("#cPlug").textContent = usb === "unplugged" ? "Plug in USB disk" : "Unplug USB disk";
+  $("#cMount").textContent = usb === "unmounted" ? "Mount USB disk" : "Unmount USB disk";
+  $("#cMount").disabled = usb === "unplugged";
+  // mark the change in recent history so the lane shows it at once
+  const last = hist[hist.length - 1];
+  if (state === "unmounted") last.d2 = null;
+  buildLanes(); renderAll();
+}
+$("#cPlug").addEventListener("click", () => setUsb(usb === "unplugged" ? "mounted" : "unplugged"));
+$("#cMount").addEventListener("click", () => setUsb(usb === "unmounted" ? "mounted" : "unmounted"));
+$("#cPause").addEventListener("click", () => {
+  paused = !paused; $("#cPause").textContent = paused ? "Resume readings" : "Pause readings";
+  if (!paused) { realLast = performance.now(); restartTick(); }
+  renderAll();
+});
+
+/* ---------- tick ---------- */
+let timer = 0;
+function tick() {
+  if (paused) { renderScope(); workEl.classList.toggle("stale", stale()); timer = setTimeout(tick, 1000); return; }
+  const dt = INTERVALS[S.interval];
+  simT += dt;
+  const s = gen(simT, dt);
+  if (usbPending && usb === "mounted") { s.d2 = undefined; usbPending = false; }
+  hist.push(s);
+  while (hist.length && hist[0].t < simT - 61) hist.shift();
+  realLast = performance.now();
+  renderAll();
+  timer = setTimeout(tick, dt * 1000);
+}
+function restartTick() { clearTimeout(timer); timer = setTimeout(tick, paused ? 1000 : INTERVALS[S.interval] * 1000); }
+function applyAll() { applyOverlayState(); renderWidget(); if (lanesEl.hidden === false) { buildLanes(); renderPanel(); } else renderScope(); }
+function renderAll() { renderWidget(); if (!panel.hidden && !lanesEl.hidden) renderPanel(); else if (!panel.hidden) renderScope(); renderOverlay(); }
+
+addEventListener("resize", () => { placeOverlay(); renderAll(); });
+matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => { if (!S.theme) { applyTheme(); renderAll(); } });
+
+buildLanes(); syncControls(); applyOverlayState(); renderAll();
+restartTick();
+})();
+</script>
+</body>
+</html>

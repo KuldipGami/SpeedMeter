@@ -1,0 +1,809 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SpeedMeter, concept C: Ledger</title>
+<link rel="stylesheet" href="font.css">
+<style>
+/* Tokens. Colour taken from material: ledger paper and graphite, one green ink as the accent. */
+:root{
+  --m-ease:cubic-bezier(.4,0,.2,1); --m-state:180ms; --m-close:120ms;
+  color-scheme:light;
+  --page:#e8e6e0; --desk:#d6d3ca; --paper:#f7f6f2; --raise:#ffffff;
+  --ink:#191b1a; --ink2:#454a48; --ink3:#666c69; --line:rgba(25,27,26,.12); --line2:rgba(25,27,26,.07);
+  --accent:#146b55; --accent-fill:rgba(20,107,85,.16); --tint:rgba(20,107,85,.09); --tint2:rgba(20,107,85,.16);
+  --bar:#efeee9; --bar-ink:#1d1f1e; --focus:#1f6fd1; --warn:#9a3b12;
+}
+[data-theme=dark]{
+  color-scheme:dark;
+  --page:#0d0e0e; --desk:#1a1c1b; --paper:#161817; --raise:#1f2221;
+  --ink:#ecebe6; --ink2:#bdbfba; --ink3:#939792; --line:rgba(236,235,230,.13); --line2:rgba(236,235,230,.07);
+  --accent:#63c2a3; --accent-fill:rgba(99,194,163,.2); --tint:rgba(99,194,163,.10); --tint2:rgba(99,194,163,.17);
+  --bar:#202322; --bar-ink:#ecebe6; --focus:#7db4ff; --warn:#f0a46e;
+}
+*{box-sizing:border-box}
+html{background:var(--page);color:var(--ink)}
+body{margin:0;font:15px/1.45 "Public Sans",system-ui,sans-serif;font-variant-numeric:tabular-nums lining-nums}
+button,select,input{font:inherit;color:inherit}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.num{font-variant-numeric:tabular-nums lining-nums}
+
+/* Page head */
+.page{max-width:1280px;margin:0 auto;padding:28px 24px 40px}
+.head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 32px;align-items:end;margin-bottom:20px}
+.head h1{margin:0;font-size:28px;line-height:1.15;font-weight:630;font-synthesis:none}
+.head p{margin:4px 0 0;color:var(--ink2);max-width:60ch}
+.head .side{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:end}
+.sample{color:var(--ink3);font-size:13px;margin:0;max-width:34ch;text-align:end}
+.btn{border:1px solid var(--line);background:var(--raise);border-radius:6px;padding:6px 12px;font-weight:500;cursor:pointer;font-size:14px;transition:background var(--m-state) var(--m-ease)}
+.btn:hover{background:var(--tint)}
+.btn:active{transform:scale(.97)}
+.btn[aria-pressed=true]{background:var(--tint2)}
+
+/* Desktop stage */
+.stage{position:relative;height:780px;background:var(--desk);border-radius:10px;overflow:hidden;box-shadow:0 0 0 1px var(--line)}
+.stage-note{position:absolute;font-size:13px;color:var(--ink3);margin:0}
+
+/* Taskbar */
+.taskbar{position:absolute;left:0;right:0;bottom:0;height:48px;background:var(--bar);color:var(--bar-ink);display:flex;align-items:center;gap:4px;padding:0 10px;box-shadow:0 -1px 0 var(--line)}
+.apps{display:flex;gap:4px;margin:0 auto 0 0}
+.app{width:40px;height:40px;display:grid;place-items:center;border-radius:6px;color:var(--ink2)}
+.app svg{width:22px;height:22px}
+.app.on{background:var(--line2)}
+.clock{font-size:12px;line-height:1.25;text-align:end;padding:0 6px 0 10px;color:var(--ink)}
+.clock span{display:block;color:var(--ink2)}
+
+/* Taskbar widget: a two-line ledger. Every cell has a reserved width so numbers never change the width. */
+.widget{display:flex;align-items:stretch;height:40px;border:0;border-radius:6px;background:transparent;padding:0 6px;cursor:pointer;gap:0}
+.widget:hover,.widget[aria-expanded=true]{background:var(--line2)}
+.wcell{display:grid;grid-template-rows:1fr 1fr;align-items:center;padding:3px 8px;font-size:12px;line-height:15px;text-align:start;position:relative}
+.wcell+.wcell{box-shadow:-1px 0 0 var(--line2)}
+.wrow{display:flex;gap:5px;white-space:nowrap}
+.wrow b{font-weight:500;color:var(--ink3);width:var(--lw,3ch)}
+.wrow i{font-style:normal;text-align:end;width:var(--vw,4.2ch)}
+.wrow u{text-decoration:none;color:var(--ink2);width:var(--uw,3.4ch)}
+.wrow .off{color:var(--ink3);text-align:start}
+.wmeter{position:absolute;left:1px;top:6px;bottom:6px;width:3px;border-radius:2px;background:var(--line)}
+.wmeter::after{content:"";position:absolute;left:0;right:0;bottom:0;height:calc(var(--f,0)*100%);background:var(--ink2);border-radius:2px}
+.no-meters .wmeter{display:none}
+
+/* The panel. Grid and rules from the ledger-room starter, adapted to 420 px. */
+.ts-ledger-room{
+  box-sizing:border-box;display:grid;isolation:isolate;
+  padding:14px 0 0;gap:10px 12px;align-items:start;line-height:1.45;overflow-wrap:anywhere;
+  grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;
+  grid-template-areas:"title tools" "work work" "scope scope";
+  font-family:"Public Sans",system-ui,sans-serif;
+}
+.ts-ledger-room>*{margin:0;min-inline-size:0}
+.ts-ledger-room :where(label,button,input,select){min-inline-size:0;max-inline-size:100%;box-sizing:border-box}
+.ts-ledger-room>.title{grid-area:title;font-weight:630;letter-spacing:normal;line-height:1.18;font-size:17px;align-self:center;padding-left:16px}
+.ts-ledger-room>.tools{grid-area:tools;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;justify-content:end;font-weight:500;padding-right:12px}
+.ts-ledger-room>.work{grid-area:work;container-type:inline-size;overflow:auto;scroll-padding-inline-start:min(42%,14rem);scroll-padding-block:34px 8px;font-variant-numeric:tabular-nums;min-block-size:0;max-block-size:100%;overscroll-behavior:contain}
+.ts-ledger-room>.scope{grid-area:scope;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px;font-variant-numeric:tabular-nums;font-size:12.5px;color:var(--ink3);padding:8px 16px 10px;box-shadow:0 -1px 0 var(--line)}
+.ts-ledger-room [hidden]:not([hidden="until-found"]){display:none}
+
+.panel{position:absolute;right:96px;bottom:56px;width:420px;height:640px;background:var(--paper);border-radius:10px;
+  box-shadow:0 0 0 1px var(--line),0 2px 6px rgba(0,0,0,.12),0 34px 70px rgba(0,0,0,.28);overflow:hidden;transform-origin:bottom right}
+.panel[data-closed]{display:none}
+.tools label{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--ink2)}
+.tools select{border:1px solid var(--line);border-radius:6px;background:var(--raise);padding:4px 6px;font-size:13px;font-weight:500;color:var(--ink)}
+.tbtn{border:1px solid var(--line);background:var(--raise);border-radius:6px;padding:4px 10px;font-size:13px;font-weight:500;cursor:pointer}
+.tbtn:hover{background:var(--tint)}
+
+/* The ledger table */
+.ledger{border-collapse:collapse;inline-size:100%;table-layout:fixed;font-size:13px}
+.ledger caption{position:sticky;inset-inline-start:0;inline-size:100cqi;text-align:start}
+.ledger thead th{position:sticky;top:0;z-index:3;background:var(--paper);font-size:12px;font-weight:500;color:var(--ink3);padding:4px 6px 5px;box-shadow:0 1px 0 var(--line);text-align:end;white-space:nowrap}
+.ledger thead th:first-child{text-align:start;padding-left:16px}
+.ledger thead th.l{text-align:start}
+.ledger :is(td,tbody th){padding:5px 6px;vertical-align:baseline}
+.ledger tr>th:first-child{position:sticky;inset-inline-start:0;background:var(--paper);color:var(--ink);text-align:start}
+.ledger [data-number]{text-align:end;white-space:nowrap}
+.ledger [data-code]{white-space:nowrap}
+col.c-name{width:128px} col.c-now{width:64px} col.c-unit{width:44px} col.c-of{width:56px}
+/* group heading rows: the item's name, darkest text, with what it is */
+tr.grp th{padding:12px 6px 3px 16px;text-align:start;background:var(--paper)}
+tr.grp button{all:unset;cursor:pointer;display:block;width:100%;border-radius:4px}
+tr.grp button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+tr.grp .gname{font-weight:630;font-size:13.5px;color:var(--ink)}
+tr.grp .gnote{font-size:12px;color:var(--ink3);margin-left:6px;font-weight:400}
+tr.grp .gfilter{float:right;font-size:12px;color:var(--ink3);font-weight:400;padding-right:6px}
+tr.grp button:hover .gfilter{color:var(--ink)}
+tbody tr.grp:first-child th{padding-top:6px}
+/* reading rows */
+tr.row>th{font-weight:500;padding-left:16px}
+tr.row>th button{all:unset;cursor:pointer;display:block;width:100%;color:var(--ink);font-weight:560;border-radius:3px}
+tr.row>th button:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
+tr.row td{color:var(--ink)}
+tr.row td.unit{color:var(--ink2);padding-left:3px}
+tr.row td.of{color:var(--ink3)}
+tr.row td.state{color:var(--ink3);text-align:end;white-space:nowrap}
+tr.row td.state.zeroish{color:var(--ink)}
+tr.row td.spark{padding:0 12px 0 8px;vertical-align:middle}
+tr.row td.spark svg{display:block;width:100%;height:20px}
+tr.row td.spark small{font-size:12px;color:var(--ink3);display:block;text-align:end}
+tr.row{cursor:pointer}
+
+.ledger tr.row:hover>*{background:var(--tint)}
+.ledger tr.row[aria-selected=true]>*{background:var(--tint2)}
+.ledger tr.row[aria-selected=true]>th{box-shadow:inset 3px 0 0 var(--accent)}
+/* the essential pair: download and upload stand larger */
+tr.key>*{padding-block:6px 7px}
+tr.key td.now{font-size:21px;font-weight:560;letter-spacing:-.01em}
+tr.key td.unit{font-size:13px}
+tr.key>th button{font-size:14px}
+/* the selected row opens its trace below itself */
+tr.detail>td{padding:0;background:var(--tint2)}
+.dwrap{display:grid;grid-template-rows:0fr;transition:grid-template-rows var(--m-state) var(--m-ease)}
+.dwrap.open{grid-template-rows:1fr}
+.dwrap>div{overflow:hidden}
+.dfig{margin:0;padding:6px 12px 12px 16px}
+.dfig h3{margin:0;font-size:13px;font-weight:500;color:var(--ink2)}
+.dfig h3 b{color:var(--ink);font-weight:630}
+.dfig .find{margin:2px 0 6px;font-size:20px;font-weight:600;line-height:1.2;color:var(--ink)}
+.dfig .find small{font-size:13px;font-weight:400;color:var(--ink2);margin-left:4px}
+.dfig svg{display:block;width:100%;height:auto;overflow:visible}
+.dfig p.say{margin:6px 0 0;font-size:12.5px;color:var(--ink2);max-width:52ch}
+.dfig .meter{height:14px;border-radius:3px;background:var(--line);position:relative;margin:8px 0 4px;overflow:hidden}
+.dfig .meter i{position:absolute;left:0;top:0;bottom:0;background:var(--accent);border-radius:3px 0 0 3px}
+.dfig .meter i.g{background:var(--ink3)}
+.dfig .mrow{display:grid;grid-template-columns:7.5em minmax(0,1fr) 5.4em;gap:8px;align-items:center;font-size:12.5px;margin-top:6px}
+.dfig .mrow .meter{margin:0}
+.dfig .mrow span:last-child{text-align:end}
+.svgt{font-family:"Public Sans",system-ui,sans-serif;font-size:11px;fill:var(--ink3)}
+.svgt.k{fill:var(--accent);font-weight:600;font-size:12px}
+.svgt.g{fill:var(--ink2);font-weight:500}
+
+/* Settings: its own view in the panel, also a ledger, with a way back */
+.settings{border-collapse:collapse;width:100%;font-size:13px}
+.settings tbody th[colspan]{font-weight:630;font-size:13.5px;padding:14px 16px 4px;text-align:start;color:var(--ink)}
+.settings tr.s th{font-weight:500;text-align:start;padding:7px 6px 7px 16px;color:var(--ink);vertical-align:middle}
+.settings tr.s th small{display:block;font-weight:400;font-size:12px;color:var(--ink3);line-height:1.35;margin-top:1px}
+.settings tr.s td{text-align:end;padding:7px 16px 7px 6px;vertical-align:middle;white-space:nowrap}
+.settings tr.s:has(:focus-visible)>*{background:var(--tint)}
+.sw{appearance:none;-webkit-appearance:none;width:34px;height:20px;border-radius:10px;background:var(--line);margin:0;position:relative;cursor:pointer;vertical-align:middle;box-shadow:inset 0 0 0 1px var(--line);transition:background var(--m-state) var(--m-ease)}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:var(--ink2);transition:transform var(--m-state) var(--m-ease),background var(--m-state)}
+.sw:checked{background:var(--accent)}
+.sw:checked::after{transform:translateX(14px);background:var(--paper)}
+.swv{display:inline-block;width:2.2em;text-align:start;margin-left:6px;color:var(--ink2);font-size:12.5px}
+.settings input[type=range]{width:120px;vertical-align:middle;accent-color:var(--accent)}
+.settings output{display:inline-block;width:3.2em;text-align:end;color:var(--ink)}
+.settings select{border:1px solid var(--line);border-radius:6px;background:var(--raise);padding:4px 6px;font-size:13px;color:var(--ink)}
+.sfoot{display:flex;gap:8px;justify-content:space-between;align-items:center;padding:10px 16px 0}
+.sfoot p{margin:0;font-size:12.5px;color:var(--ink3)}
+
+/* Floating overlay and miniature */
+.overlay{position:absolute;left:40px;top:84px;width:260px;height:236px;min-width:200px;min-height:150px;max-width:420px;max-height:420px;
+  background:var(--paper);border-radius:8px;box-shadow:0 0 0 1px var(--line),0 2px 5px rgba(0,0,0,.14),0 30px 60px rgba(0,0,0,.26);display:flex;flex-direction:column;overflow:hidden;z-index:4}
+.ohead{display:flex;align-items:center;gap:4px;padding:4px 4px 4px 12px;cursor:grab;user-select:none;touch-action:none;box-shadow:0 1px 0 var(--line)}
+.ohead:active{cursor:grabbing}
+.ohead .t{font-size:12.5px;font-weight:630;margin-right:auto;padding:2px 4px;border-radius:4px}
+.ibtn{border:0;background:transparent;width:26px;height:26px;border-radius:5px;display:grid;place-items:center;cursor:pointer;color:var(--ink2);padding:0}
+.ibtn:hover{background:var(--tint)}
+.ibtn svg{width:14px;height:14px}
+.obody{flex:1;overflow:auto;padding:4px 0 6px}
+.otab{border-collapse:collapse;width:100%;font-size:12.5px}
+.otab th{text-align:start;font-weight:560;padding:3px 6px 3px 12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:0;width:44%}
+.otab td{text-align:end;padding:3px 0;white-space:nowrap}
+.otab td.u{text-align:start;color:var(--ink2);padding-left:4px;width:3.6em}
+.otab td.x{color:var(--ink3);text-align:end;padding-right:12px;width:4.4em}
+.otab tr.k td:nth-child(2){font-size:16px;font-weight:560}
+.otab td.st{color:var(--ink3);padding-right:12px}
+.grip{position:absolute;right:0;bottom:0;width:18px;height:18px;cursor:nwse-resize;border:0;background:transparent;padding:0;color:var(--ink3);touch-action:none}
+.grip svg{width:18px;height:18px;display:block}
+.overlay.mini{height:auto!important;min-height:0;width:max-content!important;max-width:none}
+.overlay.mini .obody,.overlay.mini .grip{display:none}
+.mline{display:none}
+.overlay.mini .mline{display:flex}
+.mline,.minibar{align-items:center;gap:12px;font-size:12.5px;white-space:nowrap;padding:0 4px 0 0}
+.minibar{display:flex}
+.mline b,.minibar b{font-weight:500;color:var(--ink3);margin-right:3px}
+.mline i,.minibar i{font-style:normal;display:inline-block;text-align:end}
+.overlay.mini .ohead{box-shadow:none;padding:4px 4px 4px 10px}
+.overlay.mini .ohead .t{display:none}
+.mini-demo{position:absolute;left:40px;top:432px;z-index:3;background:var(--paper);border-radius:8px;box-shadow:0 0 0 1px var(--line),0 2px 5px rgba(0,0,0,.14),0 22px 44px rgba(0,0,0,.22);display:flex;align-items:center;gap:4px;padding:4px 4px 4px 10px}
+.closed-note{position:absolute;left:40px;top:84px;font-size:13px;color:var(--ink2);display:flex;gap:10px;align-items:center}
+
+/* Events and sample controls below the stage */
+.below{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-top:14px;font-size:13px;color:var(--ink3)}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{transition:none!important;animation:none!important}
+  .btn:active{transform:none}
+}
+@media (max-width:900px){
+  .head{grid-template-columns:1fr}
+  .head .side{justify-content:start}
+  .sample{text-align:start}
+  .stage{height:auto;padding:16px 0 64px;display:flex;flex-direction:column;align-items:center;gap:16px}
+  .panel{position:relative;right:auto;bottom:auto;width:min(420px,100%);order:-1}
+  .overlay,.mini-demo,.closed-note,.stage-note{position:relative;left:auto;top:auto}
+  .stage-note{order:-2;padding:0 16px}
+  .taskbar{position:absolute;overflow-x:auto}
+  .apps{display:none}
+  .clock{display:none}
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="head">
+    <div>
+      <h1 class="ts-title">SpeedMeter, concept C: Ledger</h1>
+      <p>Every reading sits in one table, with its unit and what it is out of. Pick any row to open its last minute in place.</p>
+    </div>
+    <div class="side">
+      <p class="sample">Sample data. Values are generated in this page, not read from a computer.</p>
+      <button class="btn" id="theme" type="button" aria-pressed="false">Light theme</button>
+    </div>
+  </header>
+
+  <section class="stage" id="stage" aria-label="Mock desktop with taskbar">
+    <p class="stage-note" style="left:40px;top:44px" id="ovNote">Floating overlay. Drag its title, resize from the corner.</p>
+    <p class="stage-note" style="left:40px;top:404px">Miniature, the folded overlay.</p>
+
+    <div class="overlay" id="overlay" role="dialog" aria-label="SpeedMeter overlay">
+      <div class="ohead" id="ohead">
+        <span class="t" id="omove" tabindex="0" role="button" aria-label="Move overlay with arrow keys">SpeedMeter</span>
+        <div class="mline" id="oline" aria-live="off"></div>
+        <button class="ibtn" id="ofold" type="button" aria-label="Fold to miniature" aria-pressed="false">
+          <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 7h8"/></svg></button>
+        <button class="ibtn" id="oclose" type="button" aria-label="Close overlay">
+          <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.5 3.5l7 7M10.5 3.5l-7 7"/></svg></button>
+      </div>
+      <div class="obody"><table class="otab" id="otab"><caption hidden>Overlay readings</caption><tbody></tbody></table></div>
+      <button class="grip" id="grip" type="button" aria-label="Resize overlay with arrow keys">
+        <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M15 9l-6 6M15 13l-2 2"/></svg></button>
+    </div>
+    <div class="closed-note" id="closedNote" hidden><span>Overlay closed.</span><button class="btn" type="button" id="reopen">Show overlay</button></div>
+
+    <div class="mini-demo" id="miniDemo" aria-label="Miniature overlay, sample">
+      <div class="minibar" id="miniLine"></div>
+      <button class="ibtn" type="button" aria-label="Unfold (demo only)" disabled style="opacity:.5">
+        <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 4h8v6H3z"/></svg></button>
+    </div>
+
+    <!-- The panel, opened upward from the widget -->
+    <section class="panel ts-ledger-room" id="panel" aria-label="SpeedMeter details">
+      <h2 class="title ts-title" id="ptitle">SpeedMeter</h2>
+      <div class="tools" id="tools">
+        <label>Show
+          <select id="filter">
+            <option value="all">All readings</option>
+            <option value="net">Network</option>
+            <option value="cpu">Processor</option>
+            <option value="gpu">Graphics</option>
+            <option value="mem">Memory</option>
+            <option value="disk">Disks</option>
+          </select></label>
+        <button class="tbtn" id="openSettings" type="button">Settings</button>
+      </div>
+      <div class="work" id="work" tabindex="-1" aria-label="Readings table">
+        <table class="ledger" id="ledger">
+          <caption hidden>Live readings, newest every refresh. Select a row to see its history.</caption>
+          <colgroup><col class="c-name"><col class="c-now"><col class="c-unit"><col class="c-of"><col class="c-spark"></colgroup>
+          <thead><tr><th scope="col">Reading</th><th scope="col">Now</th><th scope="col" class="l">Unit</th><th scope="col">Out of</th><th scope="col" id="spanHead">Last minute</th></tr></thead>
+        </table>
+      </div>
+      <div class="work" id="swork" hidden tabindex="-1" aria-label="Settings">
+        <table class="settings">
+          <caption hidden>Settings</caption>
+          <tbody>
+            <tr><th colspan="2" scope="colgroup">Taskbar</th></tr>
+            <tr class="s"><th scope="row"><label for="s-stats">System stats in taskbar</label><small>Processor, graphics, memory, disks next to the network speed</small></th><td><input class="sw" type="checkbox" role="switch" id="s-stats"><span class="swv"></span></td></tr>
+            <tr class="s"><th scope="row"><label for="s-temps">Temperatures</label><small>Processor and graphics °C</small></th><td><input class="sw" type="checkbox" role="switch" id="s-temps"><span class="swv"></span></td></tr>
+            <tr class="s"><th scope="row"><label for="s-meters">0–100 % indicators</label><small>A thin fill beside each percentage</small></th><td><input class="sw" type="checkbox" role="switch" id="s-meters"><span class="swv"></span></td></tr>
+            <tr><th colspan="2" scope="colgroup">Floating overlay</th></tr>
+            <tr class="s"><th scope="row"><label for="s-overlay">Floating overlay</label><small>Always on top. Works with or without the taskbar.</small></th><td><input class="sw" type="checkbox" role="switch" id="s-overlay"><span class="swv"></span></td></tr>
+            <tr class="s"><th scope="row"><label for="s-mini">One-line miniature</label></th><td><input class="sw" type="checkbox" role="switch" id="s-mini"><span class="swv"></span></td></tr>
+            <tr class="s"><th scope="row"><label for="s-opacity">Opacity</label><small>20 to 100 %</small></th><td><input type="range" id="s-opacity" min="20" max="100" step="5"><output for="s-opacity" id="o-opacity"></output></td></tr>
+            <tr><th colspan="2" scope="colgroup">Updates and start</th></tr>
+            <tr class="s"><th scope="row"><label for="s-interval">Refresh every</label></th><td><select id="s-interval"><option value="0.25">0.25 s</option><option value="0.5">0.5 s</option><option value="1">1 s</option><option value="2">2 s</option><option value="5">5 s</option><option value="10">10 s</option></select></td></tr>
+            <tr class="s"><th scope="row"><label for="s-signin">Start at sign-in</label><small>On Windows this installs a copy into Program Files.</small></th><td><input class="sw" type="checkbox" role="switch" id="s-signin"><span class="swv"></span></td></tr>
+          </tbody>
+        </table>
+        <div class="sfoot"><p id="sstatus">Changes apply as you make them.</p></div>
+      </div>
+      <div class="scope" id="scope" aria-live="off"></div>
+    </section>
+
+    <div class="taskbar" role="toolbar" aria-label="Taskbar (mock)">
+      <div class="apps" aria-hidden="true">
+        <span class="app"><svg viewBox="0 0 22 22" fill="currentColor"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="12" y="3" width="7" height="7" rx="1"/><rect x="3" y="12" width="7" height="7" rx="1"/><rect x="12" y="12" width="7" height="7" rx="1"/></svg></span>
+        <span class="app on"><svg viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 6.5h6l1.5 2H19v9H3z"/></svg></span>
+        <span class="app"><svg viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="11" cy="11" r="8"/><path d="M3 11h16M11 3c2.5 2.5 2.5 13.5 0 16M11 3c-2.5 2.5-2.5 13.5 0 16"/></svg></span>
+        <span class="app"><svg viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="3" y="4" width="16" height="14" rx="2"/><path d="M7 9l3 2-3 2M12 14h3"/></svg></span>
+        <span class="app"><svg viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="3" width="14" height="16" rx="2"/><path d="M8 8h6M8 11h6M8 14h4"/></svg></span>
+      </div>
+      <button class="widget" id="widget" type="button" aria-expanded="true" aria-controls="panel" aria-label="SpeedMeter, open details"></button>
+      <div class="clock num" id="clock">14:32<span>19/12/2026</span></div>
+    </div>
+  </section>
+
+  <div class="below">
+    <span>Try the states:</span>
+    <button class="btn" type="button" id="evGpu" aria-pressed="false">Wake the RTX GPU</button>
+    <button class="btn" type="button" id="evUsb" aria-pressed="false">Unplug the USB disk</button>
+    <span>Keys: arrows move between rows, Enter opens a row's last minute, Escape closes it.</span>
+  </div>
+</div>
+
+<script>
+(() => {
+'use strict';
+const $ = s => document.querySelector(s);
+const store = (() => { try { const k='g-ledger'; return { get(){ try{return JSON.parse(localStorage.getItem(k))||{}}catch(e){return {}} }, set(v){ try{localStorage.setItem(k,JSON.stringify(v))}catch(e){} } }; } catch(e){ return {get(){return {}},set(){}}; } })();
+const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+
+/* ---------- seeded sample data ---------- */
+function rng(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const R = rng(4070);
+const sim = { t:0, nvAwake:false, usb:true, rx:2.41e9, tx:1.86e8, d1free:221.8, d2free:349.7, cpuT:58, nvT:null, mem:7.0 };
+function step(){
+  const s = sim; s.t++;
+  const ph = s.t % 90, burst = ph >= 34 && ph < 58;
+  const down = burst ? 7.6e6 + R()*1.6e6 + (ph===47?1.2e6:0) : 0.7e6 + R()*0.7e6;
+  const up = burst ? 3.4e5 + R()*1.2e5 : 2.2e5 + R()*1.3e5;
+  const cpu = burst ? 36 + R()*14 : 12 + R()*10;
+  s.cpuT += ((50 + cpu*0.42) - s.cpuT)*0.25;
+  let nvU=null, nvT=null;
+  if (s.nvAwake){ nvU = 28 + R()*24; s.nvT = (s.nvT ?? 46) + ((60 + nvU*0.18) - (s.nvT ?? 46))*0.3; nvT = s.nvT; } else s.nvT = null;
+  const igU = burst ? 9 + R()*7 : 3 + R()*5;
+  s.mem += ((burst ? 7.3 : 7.0) + (R()-.5)*0.06 - s.mem)*0.3;
+  const d1r = R() < 0.25 ? 1.2e6 + R()*3e6 : R()*1.4e5;
+  const d1w = burst ? down*0.97 : (R() < 0.3 ? 2e5 + R()*8e5 : 0);
+  const d1b = Math.min(100, (d1r + d1w)/3.2e7*100 + R()*1.5);
+  s.d1free -= d1w/1e9;
+  let d2r=null,d2w=null,d2b=null;
+  if (s.usb){ d2r = (s.t % 23 === 0) ? 4.1e5 : 0; d2w = 0; d2b = d2r ? 1 : 0; }
+  s.rx += down; s.tx += up;
+  return { down, up, rx:s.rx, tx:s.tx, cpu, cpuT:s.cpuT, nvU, nvT, igU, igT:null, mem:s.mem,
+    d1r, d1w, d1b, d1f:s.d1free, d2r, d2w, d2b, d2f: s.usb ? s.d2free : null };
+}
+
+/* ---------- metric definitions ---------- */
+const M = {
+  down:{g:'net', name:'Download', kind:'rate', pair:'up', key:true},
+  up:{g:'net', name:'Upload', kind:'rate', pair:'down', key:true},
+  rx:{g:'net', name:'Received today', kind:'bytes', total:true},
+  tx:{g:'net', name:'Sent today', kind:'bytes', total:true},
+  cpu:{g:'cpu', name:'Usage', kind:'pct', bound:100},
+  cpuT:{g:'cpu', name:'Temperature', kind:'temp', pair:'nvT', bound:100, boundName:'limit'},
+  nvU:{g:'nv', name:'Usage', kind:'pct', pair:'igU', bound:100, asleep:true},
+  nvT:{g:'nv', name:'Temperature', kind:'temp', pair:'cpuT', bound:100, boundName:'limit', asleep:true},
+  igU:{g:'ig', name:'Active time', kind:'pct', pair:'nvU', bound:100},
+  igT:{g:'ig', name:'Temperature', kind:'temp', missing:true},
+  mem:{g:'mem', name:'Used', kind:'gb', of:31.0, bound:31.0, boundName:'installed'},
+  d1r:{g:'d1', name:'Read', kind:'rate', pair:'d1w'},
+  d1w:{g:'d1', name:'Write', kind:'rate', pair:'d1r'},
+  d1b:{g:'d1', name:'Busy', kind:'pct', pair:'d2b', bound:100},
+  d1f:{g:'d1', name:'Free', kind:'gb', of:457.4, free:true},
+  d2r:{g:'d2', name:'Read', kind:'rate', pair:'d2w', usb:true},
+  d2w:{g:'d2', name:'Write', kind:'rate', pair:'d2r', usb:true},
+  d2b:{g:'d2', name:'Busy', kind:'pct', pair:'d1b', bound:100, usb:true},
+  d2f:{g:'d2', name:'Free', kind:'gb', of:931.5, free:true, usb:true},
+};
+const G = [
+  {id:'net', fam:'net', name:'Network', note:'all adapters', rows:['down','up','rx','tx']},
+  {id:'cpu', fam:'cpu', name:'Processor', note:'', rows:['cpu','cpuT']},
+  {id:'nv', fam:'gpu', name:'NVIDIA GeForce RTX 4070 Laptop GPU', note:'graphics', rows:['nvU','nvT']},
+  {id:'ig', fam:'gpu', name:'Intel GPU', note:'graphics', rows:['igU','igT']},
+  {id:'mem', fam:'mem', name:'Memory', note:'', rows:['mem']},
+  {id:'d1', fam:'disk', name:'CT500P3SSD8', note:'internal NVMe, holds the system', rows:['d1r','d1w','d1b','d1f']},
+  {id:'d2', fam:'disk', name:'SanDisk Optimus GX 7100 1TB', note:'USB', rows:['d2r','d2w','d2b','d2f']},
+];
+const famName = {all:'All readings', net:'Network', cpu:'Processor', gpu:'Graphics', mem:'Memory', disk:'Disks'};
+const groupOf = id => G.find(g => g.id === M[id].g);
+
+/* ---------- formatting: value and unit kept apart so they align in their own columns ---------- */
+function sig(x){ return x >= 100 ? x.toFixed(0) : x >= 10 ? x.toFixed(1) : x.toFixed(2); }
+function scaled(b, units){ if (b < 1000) return [String(Math.round(b)), units[0]]; if (b < 1e6) return [sig(b/1e3), units[1]]; if (b < 1e9) return [sig(b/1e6), units[2]]; return [sig(b/1e9), units[3]]; }
+function fmt(kind, v){
+  if (kind === 'rate') return scaled(v, ['B/s','KB/s','MB/s','GB/s']);
+  if (kind === 'bytes') return scaled(v, ['B','KB','MB','GB']);
+  if (kind === 'pct') return [String(Math.round(v)), '%'];
+  if (kind === 'temp') return [String(Math.round(v)), '°C'];
+  if (kind === 'gb') return [v.toFixed(1), 'GB'];
+}
+const fmtS = (kind, v) => { const [a,b] = fmt(kind, v); return a + (b === '%' ? ' %' : ' ' + b); };
+
+/* ---------- history ---------- */
+let settings = Object.assign({stats:true, temps:true, meters:true, overlay:true, mini:false, opacity:92, interval:1, signin:false}, store.get().settings || {});
+let ui = Object.assign({filter:'all', selected:'down', theme:null, ov:{x:40,y:84,w:260,h:236}}, store.get().ui || {});
+const pointsFor = iv => Math.max(12, Math.min(240, Math.round(60/iv)));
+let NP = pointsFor(settings.interval);
+const H = {}; Object.keys(M).forEach(k => H[k] = []);
+let cur = {};
+function push(v){ cur = v; for (const k in M){ H[k].push(v[k]); while (H[k].length > NP) H[k].shift(); } }
+for (let i=0;i<NP;i++) push(step());
+let pending = true;   // first refresh shows "waiting" for one tick, then live
+
+/* ---------- state words: zero is a number, these are not ---------- */
+function stateOf(id){
+  const d = M[id];
+  if (pending && !d.total && !d.free && !d.missing) return 'pending';
+  if (d.missing) return 'missing';
+  if (d.usb && !sim.usb) return 'unmounted';
+  if (d.asleep && !sim.nvAwake) return 'asleep';
+  return 'ok';
+}
+const stateWord = {pending:'waiting…', missing:'not reported', unmounted:'not mounted', asleep:'asleep'};
+
+/* ---------- build the ledger once; ticks update cells in place ---------- */
+const table = $('#ledger');
+const cells = {};
+function buildLedger(){
+  table.querySelectorAll('tbody').forEach(b => b.remove());
+  for (const g of G){
+    const tb = document.createElement('tbody'); tb.dataset.fam = g.fam; tb.dataset.g = g.id;
+    const gr = document.createElement('tr'); gr.className = 'grp';
+    gr.innerHTML = `<th colspan="5" scope="rowgroup"><button type="button" data-fam="${g.fam}"><span class="gfilter"></span><span class="gname">${g.name}</span>${g.note?`<span class="gnote">${g.note}</span>`:''}</button></th>`;
+    tb.appendChild(gr);
+    for (const id of g.rows){
+      const d = M[id];
+      const tr = document.createElement('tr'); tr.className = 'row' + (d.key ? ' key':''); tr.dataset.id = id;
+      tr.setAttribute('aria-selected','false');
+      tr.innerHTML = `<th scope="row"><button type="button" aria-expanded="false" aria-controls="detail" data-id="${id}">${d.name}</button></th>`+
+        `<td class="now" data-number></td><td class="unit" data-code></td><td class="of" data-number></td><td class="spark"></td>`;
+      tb.appendChild(tr);
+      cells[id] = { tr, now:tr.children[1], unit:tr.children[2], of:tr.children[3], spark:tr.children[4], st:null };
+    }
+    table.appendChild(tb);
+  }
+}
+buildLedger();
+
+function sparkSVG(id, w, h){
+  const d = M[id], a = H[id];
+  const top = Math.max(d.bound || 0, ...a.filter(v => v != null), 1e-9) * (d.bound ? 1 : 1.08);
+  const lo = d.kind === 'gb' && d.free ? Math.min(...a.filter(v=>v!=null))*0.999 : 0;
+  const hi = d.kind === 'gb' && d.free ? Math.max(...a.filter(v=>v!=null))*1.001 : top;
+  let p = '', pen = false;
+  a.forEach((v,i) => { if (v == null){ pen = false; return; }
+    const x = (i/(NP-1))*w, y = h - 1.5 - ((v-lo)/((hi-lo)||1))*(h-3);
+    p += (pen ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1); pen = true; });
+  const sel = ui.selected === id;
+  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><path d="${p}" fill="none" stroke="${sel?'var(--accent)':'var(--ink3)'}" stroke-width="${sel?2:1.25}" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>`;
+}
+
+function updateRow(id){
+  const c = cells[id], d = M[id], st = stateOf(id);
+  if (st !== c.st){
+    c.st = st;
+    const off = st !== 'ok';
+    c.now.colSpan = off ? 3 : 1;
+    c.now.className = off ? 'state' : 'now';
+    c.unit.hidden = off; c.of.hidden = off;
+    if (off){ c.now.textContent = stateWord[st]; c.unit.textContent = ''; c.of.textContent=''; }
+  }
+  if (st === 'ok'){
+    const [v,u] = fmt(d.kind, cur[id]);
+    c.now.textContent = v; c.unit.textContent = u;
+    c.of.textContent = d.of ? 'of ' + d.of.toFixed(1) : '';
+  }
+  if (d.total) c.spark.innerHTML = '<small>since 00:00</small>';
+  else if (st === 'missing') c.spark.innerHTML = '<small>no sensor</small>';
+  else if (st === 'unmounted') c.spark.innerHTML = '<small>plug in to read</small>';
+  else c.spark.innerHTML = sparkSVG(id, 96, 20);
+}
+
+/* ---------- filter, selection, detail ---------- */
+function applyFilter(){
+  const fs = $('#filter'); if (fs) fs.value = ui.filter;
+  table.querySelectorAll('tbody').forEach(tb => {
+    const show = ui.filter === 'all' || tb.dataset.fam === ui.filter;
+    tb.hidden = !show;
+    const b = tb.querySelector('.grp button');
+    b.querySelector('.gfilter').textContent = ui.filter === 'all' ? 'only this' : 'show all';
+    b.setAttribute('aria-label', (ui.filter === 'all' ? 'Show only ' : 'Show all readings, now only ') + famName[tb.dataset.fam]);
+  });
+  if (ui.selected && cells[ui.selected].tr.closest('tbody').hidden) closeDetail(false);
+  renderScope(); save();
+}
+table.addEventListener('click', e => {
+  const gb = e.target.closest('.grp button');
+  if (gb){ ui.filter = ui.filter === 'all' ? gb.dataset.fam : 'all'; applyFilter(); const nb = table.querySelector(`tbody[data-fam="${gb.dataset.fam}"] .grp button`); nb && nb.focus(); return; }
+  const tr = e.target.closest('tr.row');
+  if (tr){ const id = tr.dataset.id; if (ui.selected === id && detailRow) closeDetail(true); else select(id, true); if (!e.target.closest('button')) tr.querySelector('button').focus(); }
+});
+
+let detailRow = null;
+function select(id, animate){
+  if (detailRow){ detailRow.remove(); detailRow = null; }
+  for (const k in cells){ cells[k].tr.setAttribute('aria-selected', String(k === id)); cells[k].tr.querySelector('button').setAttribute('aria-expanded', String(k === id)); }
+  ui.selected = id;
+  detailRow = document.createElement('tr'); detailRow.className = 'detail'; detailRow.id = 'detail';
+  detailRow.innerHTML = `<td colspan="5"><div class="dwrap"><div><figure class="dfig" data-picture></figure></div></div></td>`;
+  cells[id].tr.after(detailRow);
+  renderDetail();
+  const w = detailRow.querySelector('.dwrap');
+  if (animate && !reduce.matches){ requestAnimationFrame(() => requestAnimationFrame(() => w.classList.add('open'))); }
+  else w.classList.add('open');
+  for (const k in cells) updateRow(k);
+  save();
+}
+function closeDetail(focusRow){
+  const id = ui.selected;
+  if (detailRow){ detailRow.remove(); detailRow = null; }
+  for (const k in cells){ cells[k].tr.setAttribute('aria-selected','false'); cells[k].tr.querySelector('button').setAttribute('aria-expanded','false'); }
+  ui.selected = null; for (const k in cells) updateRow(k);
+  if (focusRow && id) cells[id].tr.querySelector('button').focus();
+  save();
+}
+
+/* keyboard: arrows walk the visible row names, Escape closes the open trace */
+table.addEventListener('keydown', e => {
+  const btns = [...table.querySelectorAll('tbody:not([hidden]) tr.row th button, tbody:not([hidden]) tr.grp button')];
+  const i = btns.indexOf(document.activeElement);
+  if (i < 0) return;
+  let n = null;
+  if (e.key === 'ArrowDown') n = btns[Math.min(btns.length-1, i+1)];
+  else if (e.key === 'ArrowUp') n = btns[Math.max(0, i-1)];
+  else if (e.key === 'Home') n = btns[0];
+  else if (e.key === 'End') n = btns[btns.length-1];
+  else if (e.key === 'Escape' && ui.selected){ e.preventDefault(); closeDetail(true); return; }
+  if (n){ e.preventDefault(); n.focus(); }
+});
+/* ported from the starter's table.js: keep the focused cell in view inside the scroll area */
+document.querySelectorAll('.ts-ledger-room > .work').forEach(area => {
+  area.addEventListener('focusin', ev => {
+    if (ev.target.closest('td, tbody th')) ev.target.scrollIntoView({block:'nearest', inline:'nearest', behavior:'instant'});
+  });
+});
+
+/* ---------- the detail figure: one emphasised series, its pair in grey, direct labels, the peak annotated ---------- */
+function niceTop(x){ const p = Math.pow(10, Math.floor(Math.log10(x))); for (const m of [1,1.5,2,2.5,3,4,5,6,8,10]) if (m*p >= x) return m*p; return 10*p; }
+const span = () => { const s = NP*settings.interval; return s >= 60 ? 'last minute' : `last ${s % 1 ? s.toFixed(1) : s} s`; };
+function renderDetail(){
+  if (!detailRow) return;
+  const id = ui.selected, d = M[id], g = groupOf(id), st = stateOf(id);
+  const fig = detailRow.querySelector('figure');
+  const ident = `<h3><b>${g.name}</b> · ${d.name}</h3>`;
+  if (st === 'missing'){
+    fig.innerHTML = ident + `<p class="find">Not reported</p><p class="say">The Intel GPU gives an active time only. It has no temperature sensor that Windows or Linux can read, so this row stays empty rather than showing 0 °C.</p>`; return; }
+  if (st === 'unmounted'){
+    fig.innerHTML = ident + `<p class="find">Not mounted</p><p class="say">The disk is not connected. Its rows come back with fresh readings when it is plugged in again. Nothing here is a zero.</p>`; return; }
+  if (d.total){
+    const rx = cur.rx, tx = cur.tx, tot = rx + tx;
+    fig.innerHTML = ident + `<p class="find">${fmtS('bytes', tot)}<small>moved today, resets at midnight</small></p>`+
+      `<div class="mrow"><span>Received</span><div class="meter"><i style="width:${(rx/tot*100).toFixed(1)}%" class="${id==='rx'?'':'g'}"></i></div><span>${fmtS('bytes',rx)}</span></div>`+
+      `<div class="mrow"><span>Sent</span><div class="meter"><i style="width:${(tx/tot*100).toFixed(1)}%" class="${id==='tx'?'':'g'}"></i></div><span>${fmtS('bytes',tx)}</span></div>`+
+      `<p class="say">Both bars use one scale: the day's total. Received plus sent equals ${fmtS('bytes', tot)}.</p>`; return; }
+  if (d.free){
+    const free = cur[id], cap = d.of, used = cap - free;
+    fig.innerHTML = ident + `<p class="find">${free.toFixed(1)} GB free<small>of ${cap.toFixed(1)} GB</small></p>`+
+      `<div class="meter" role="img" aria-label="${used.toFixed(1)} GB used of ${cap.toFixed(1)} GB"><i style="width:${(used/cap*100).toFixed(1)}%" class="g"></i></div>`+
+      `<div class="mrow" style="grid-template-columns:1fr 1fr"><span>${used.toFixed(1)} GB used (${Math.round(used/cap*100)} %)</span><span>${free.toFixed(1)} GB free</span></div>`; return; }
+
+  const W = Math.max(280, (detailRow.querySelector('td').clientWidth || 388) - 28), Ht = 132;
+  const L = 30, Rt = 70, T = 12, B = 20, pw = W - L - Rt, ph = Ht - T - B;
+  const a = H[id], pid = d.pair, pa = pid ? H[pid] : null, pd = pid ? M[pid] : null;
+  const vals = a.concat(pa && pd.kind === d.kind ? pa : []).filter(v => v != null);
+  let top = niceTop(Math.max(...vals, d.kind==='temp'?40:1e-6) * 1.08);
+  if (d.bound && (d.kind === 'pct' || d.kind === 'gb')) top = d.bound;
+  if (d.kind === 'temp') top = d.bound;
+  const X = i => L + (i/(NP-1))*pw, Y = v => T + ph - (v/top)*ph;
+  const path = arr => { let s='', pen=false; arr.forEach((v,i)=>{ if(v==null){pen=false;return;} s += (pen?'L':'M')+X(i).toFixed(1)+' '+Y(v).toFixed(1); pen=true; }); return s; };
+  const tick = v => String(parseFloat(fmt(d.kind,v)[0]));
+  const grid = [top/2, top].map(v => { const isB = v===top && d.bound; return `<path d="M${L} ${Y(v).toFixed(1)}H${L+pw}" stroke="var(--ink)" stroke-opacity="${isB?'.3':'.08'}" ${isB?'stroke-dasharray="3 3"':''}/>` + (isB ? '' : `<text class="svgt" x="${L-5}" y="${(Y(v)+4).toFixed(1)}" text-anchor="end">${tick(v)}</text>`); }).join('');
+  const unit = fmt(d.kind, top)[1];
+  const boundLbl = d.bound && d.boundName ? `<text class="svgt" x="${L+4}" y="${(Y(top)-4).toFixed(1)}">${fmtS(d.kind, d.bound)} ${d.boundName}</text>` : `<text class="svgt" x="${L+4}" y="${(Y(top)-4).toFixed(1)}">${unit}</text>`;
+  const zeroT = `<text class="svgt" x="${L-5}" y="${T+ph+4}" text-anchor="end">0</text>`;
+  const base = `<path d="M${L} ${T+ph}H${L+pw}" stroke="var(--ink)" stroke-opacity=".3"/>`;
+  const xs = `<text class="svgt" x="${L}" y="${Ht-4}">${(NP*settings.interval)%1? (NP*settings.interval).toFixed(1):NP*settings.interval} s ago</text><text class="svgt" x="${L+pw}" y="${Ht-4}" text-anchor="end">now</text>`;
+  let pair = '', plabel = '';
+  const lastIdx = NP-1;
+  if (pa && pd.kind === d.kind){
+    pair = `<path d="${path(pa)}" fill="none" stroke="var(--ink3)" stroke-width="1.5" stroke-linejoin="round"/>`;
+    const pv = pa[lastIdx];
+    plabel = pv == null ? { y: T+ph-4, t: shortName(pid), sub: stateWord[stateOf(pid)] || 'no reading', off:true } : { y: Y(pv), t: fmtS(pd.kind, pv), sub: shortName(pid) };
+  }
+  const v = a[lastIdx];
+  let main = '', end = '', note = '', find = '';
+  if (st !== 'ok') main = `<text class="svgt" x="${L+pw/2}" y="${T+ph*0.4}" text-anchor="middle">${st==='asleep'?'no readings while asleep':'waiting for readings'}</text>`;
+  if (st !== 'ok'){
+    find = `<p class="find">${st==='asleep'?'Asleep':'Waiting for the first reading'}</p><p class="say">${st==='asleep'?'The laptop has powered this GPU down to save energy, so it gives no reading. That is not 0 %; it wakes when an app needs it.':''}</p>`;
+  } else {
+    const fill = path(a) + `L${X(lastIdx).toFixed(1)} ${T+ph}L${X(a.findIndex(x=>x!=null)).toFixed(1)} ${T+ph}Z`;
+    main = `<path d="${fill}" fill="url(#fade)"/><path d="${path(a)}" fill="none" stroke="var(--accent)" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>`;
+    end = `<circle cx="${X(lastIdx)}" cy="${Y(v)}" r="9" fill="var(--accent)" fill-opacity=".18"/><circle cx="${X(lastIdx)}" cy="${Y(v)}" r="4.5" fill="var(--accent)" stroke="var(--paper)" stroke-width="1.6"/>`;
+    // peak, annotated with a short leader, if it is not the end point
+    let pi = 0; a.forEach((x,i) => { if (x != null && x > a[pi]) pi = i; });
+    const pv = a[pi];
+    if (pi < lastIdx - 3 && pv > v*1.12){
+      const px = X(pi), py = Y(pv), left = px > L + pw*0.55;
+      const tx = left ? px - 8 : px + 8;
+      note = `<circle cx="${px}" cy="${py}" r="3" fill="var(--paper)" stroke="var(--accent)" stroke-width="1.6"/><path d="M${px} ${py-4}V${Math.max(T+2,py-12)}" stroke="var(--ink3)"/>`+
+        `<text class="svgt g" x="${tx}" y="${Math.max(T+8, py-13)}" text-anchor="${left?'end':'start'}">peak ${fmtS(d.kind,pv)}, ${Math.round((lastIdx-pi)*settings.interval)} s ago</text>`;
+    }
+    const mx = Math.max(...a.filter(x=>x!=null));
+    const head = d.kind === 'temp' ? `${Math.round(v)} °C<small>highest ${Math.round(mx)} °C, limit ${d.bound} °C</small>`
+      : d.kind === 'gb' ? `${v.toFixed(1)} of ${d.of.toFixed(1)} GB<small>${Math.round(v/d.of*100)} % in use</small>`
+      : `${fmtS(d.kind, v)}<small>${pv > v*1.12 ? 'peak ' + fmtS(d.kind, pv) : 'steady'} in the ${span()}</small>`;
+    find = `<p class="find">${head}</p>`;
+  }
+  // direct labels at the line ends, nudged apart if they collide
+  let ly = st === 'ok' ? Y(v) : null, py2 = plabel ? plabel.y : null;
+  if (ly != null && py2 != null && Math.abs(ly - py2) < 32){ if (ly <= py2){ ly = Math.max(T+6, ly - (32 - (py2-ly))/2); py2 = ly + 32; } else { py2 = Math.max(T+6, py2 - (32-(ly-py2))/2); ly = py2 + 32; } }
+  if (py2 != null && py2 > T+ph-6) { py2 = T+ph-6; if (ly != null && ly > py2 - 32) ly = py2 - 32; }
+  if (ly != null && ly > T+ph-6 && py2 == null) ly = T+ph-6;
+  const lx = L + pw + 10;
+  const lab = (ly != null ? `<text class="svgt k" x="${lx}" y="${(ly+4).toFixed(1)}">${fmtS(d.kind, v)}</text><text class="svgt" x="${lx}" y="${(ly+16).toFixed(1)}">${shortName(id)}</text>` : '')
+    + (plabel ? `<text class="svgt g" x="${lx}" y="${(py2+4).toFixed(1)}">${plabel.t}</text><text class="svgt" x="${lx}" y="${(py2+16).toFixed(1)}">${plabel.sub}</text>` : '');
+  const desc = st === 'ok' ? `${d.name} over the ${span()}, now ${fmtS(d.kind, v)}` + (pa && pd.kind===d.kind ? `; ${pd.name} in grey` : '') : `${d.name}: ${stateWord[st]||st}`;
+  fig.setAttribute('aria-label', `${g.name}, ${d.name}`);
+  fig.innerHTML = ident + find + `<svg viewBox="0 0 ${W} ${Ht}" width="${W}" height="${Ht}" role="img" aria-label="${desc}">`+
+    `<defs><linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".22"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs>`+
+    grid + boundLbl + zeroT + base + pair + main + note + end + lab + xs + `</svg>`;
+}
+function shortName(id){
+  const g = M[id].g;
+  return {down:'download', up:'upload'}[id] || ({cpu:'processor', nv:'RTX GPU', ig:'Intel GPU', mem:'memory', d1:'CT500', d2:'SanDisk', net:''}[g] + (/[rw]$/.test(id) && g[0]==='d' ? (id.endsWith('r')?' read':' write') : ''));
+}
+
+/* ---------- scope line: counts, gaps, units, totals reconcile with the filter ---------- */
+function renderScope(){
+  const vis = Object.keys(M).filter(k => ui.filter === 'all' || groupOf(k).fam === ui.filter);
+  const n = {asleep:0, missing:0, unmounted:0};
+  vis.forEach(k => { const s = stateOf(k); if (n[s] != null) n[s]++; });
+  const gaps = [n.asleep && `${n.asleep} asleep`, n.unmounted && `${n.unmounted} not mounted`, n.missing && `${n.missing} not reported`].filter(Boolean).join(', ');
+  const disks = sim.usb ? '2 of 2 disks mounted' : '1 of 2 disks mounted';
+  const t = new Date(2026,11,19,14,32,0); t.setSeconds(sim.t*settings.interval % 3600);
+  $('#scope').innerHTML = `<span>${vis.length} of ${Object.keys(M).length} readings${gaps?' · '+gaps:''}</span><span>${disks}</span><span>Sample data, every ${settings.interval} s</span>`;
+  $('#spanHead').textContent = span()[0].toUpperCase() + span().slice(1);
+}
+
+/* ---------- taskbar widget: a two-line ledger with reserved widths ---------- */
+const widget = $('#widget');
+function wcell(rows, meter){
+  return `<span class="wcell">${meter!=null?`<span class="wmeter" style="--f:${meter}"></span>`:''}${rows.map(r => `<span class="wrow" style="${r.s||''}"><b>${r.l}</b>${r.off?`<i class="off" style="width:auto">${r.off}</i>`:`<i>${r.v}</i><u>${r.u}</u>`}</span>`).join('')}</span>`;
+}
+function renderWidget(){
+  const p = s => { const [v,u] = fmt('rate', cur[s]); return {v, u}; };
+  let h = wcell([{l:'Down', ...p('down'), s:'--lw:3.6ch;--vw:4.2ch;--uw:3.6ch'}, {l:'Up', ...p('up'), s:'--lw:3.6ch;--vw:4.2ch;--uw:3.6ch'}]);
+  const pct = k => ({v:String(Math.round(cur[k])), u:'%'});
+  if (settings.stats){
+    const T = settings.temps;
+    h += wcell([{l:'CPU', ...pct('cpu'), s:'--lw:3.2ch;--vw:2.4ch;--uw:1.4ch'}, T ? {l:'', v:String(Math.round(cur.cpuT)), u:'°C', s:'--lw:3.2ch;--vw:2.4ch;--uw:1.4ch'} : {l:'', v:'', u:'', s:'--lw:3.2ch;--vw:2.4ch;--uw:1.4ch'}], settings.meters ? cur.cpu/100 : null);
+    const nv = sim.nvAwake ? {l:'RTX', ...pct('nvU')} : {l:'RTX', off:'asleep'};
+    h += wcell([Object.assign(nv,{s:'--lw:3.6ch;--vw:2.4ch;--uw:5ch'}), {l:'Intel', ...pct('igU'), s:'--lw:3.6ch;--vw:2.4ch;--uw:5ch'}], settings.meters ? (sim.nvAwake ? cur.nvU : cur.igU)/100 : null);
+    h += wcell([{l:'Mem', v:cur.mem.toFixed(1), u:'GB', s:'--lw:3.2ch;--vw:3.6ch;--uw:5.6ch'}, {l:'', v:'', u:'of 31.0', s:'--lw:3.2ch;--vw:3.6ch;--uw:5.6ch'}], settings.meters ? cur.mem/31 : null);
+    const d2 = sim.usb ? {l:'USB', ...pct('d2b')} : {l:'USB', off:'off'};
+    h += wcell([{l:'SSD', ...pct('d1b'), s:'--lw:3.4ch;--vw:2.4ch;--uw:1.4ch'}, Object.assign(d2,{s:'--lw:3.4ch;--vw:2.4ch;--uw:1.4ch'})], settings.meters ? cur.d1b/100 : null);
+  }
+  widget.innerHTML = h;
+  widget.classList.toggle('no-meters', !settings.meters);
+  widget.setAttribute('aria-label', `SpeedMeter: download ${fmtS('rate',cur.down)}, upload ${fmtS('rate',cur.up)}. ${widget.getAttribute('aria-expanded')==='true'?'Close':'Open'} details`);
+}
+widget.addEventListener('click', () => {
+  const open = widget.getAttribute('aria-expanded') !== 'true';
+  widget.setAttribute('aria-expanded', String(open));
+  $('#panel').toggleAttribute('data-closed', !open);
+  if (open) $('#work').focus({preventScroll:true});
+  renderWidget();
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !e.defaultPrevented && $('#panel').contains(document.activeElement) && !ui.selected){ widget.click(); widget.focus(); } });
+
+/* ---------- overlay and miniature ---------- */
+const ov = $('#overlay');
+function ovRows(){
+  const r = (n,k,cls='') => { const st = stateOf(k); if (st !== 'ok') return `<tr class="${cls}"><th scope="row">${n}</th><td class="st" colspan="3">${stateWord[st]}</td></tr>`; const [v,u] = fmt(M[k].kind, cur[k]); return `<tr class="${cls}"><th scope="row">${n}</th><td>${v}</td><td class="u">${u}</td><td class="x">${M[k].of?'of '+M[k].of.toFixed(1):''}</td></tr>`; };
+  let h = r('Download','down','k') + r('Upload','up','k') + r('Processor','cpu');
+  if (settings.temps) h += r('Processor °C','cpuT');
+  h += r('RTX 4070','nvU') + r('Intel GPU','igU') + r('Memory','mem') + r('CT500 busy','d1b') + r('SanDisk busy','d2b');
+  $('#otab tbody').innerHTML = h;
+}
+function miniHTML(){
+  const [dv,du] = fmt('rate',cur.down), [uv,uu] = fmt('rate',cur.up);
+  return `<span><b>Down</b><i style="width:4.2ch">${dv}</i> ${du}</span><span><b>Up</b><i style="width:4.2ch">${uv}</i> ${uu}</span><span><b>CPU</b><i style="width:2.4ch">${Math.round(cur.cpu)}</i> %</span><span><b>Mem</b><i style="width:3.6ch">${cur.mem.toFixed(1)}</i>/31.0 GB</span>`;
+}
+function renderOverlay(){
+  ov.hidden = !settings.overlay; $('#closedNote').hidden = settings.overlay;
+  $('#ovNote').hidden = !settings.overlay;
+  ov.classList.toggle('mini', settings.mini);
+  ov.style.opacity = settings.opacity/100; $('#miniDemo').style.opacity = settings.opacity/100;
+  const f = $('#ofold'); f.setAttribute('aria-pressed', String(settings.mini)); f.setAttribute('aria-label', settings.mini ? 'Unfold overlay' : 'Fold to miniature');
+  f.innerHTML = settings.mini ? '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 4h8v6H3z"/></svg>' : '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 7h8"/></svg>';
+  ov.style.left = ui.ov.x+'px'; ov.style.top = ui.ov.y+'px'; ov.style.width = ui.ov.w+'px'; ov.style.height = ui.ov.h+'px';
+  ovRows(); $('#oline').innerHTML = miniHTML(); $('#miniLine').innerHTML = miniHTML();
+}
+$('#ofold').addEventListener('click', () => { settings.mini = !settings.mini; syncSettingsForm(); renderOverlay(); save(); $('#ofold').focus(); });
+$('#oclose').addEventListener('click', () => { settings.overlay = false; syncSettingsForm(); renderOverlay(); save(); $('#reopen').focus(); });
+$('#reopen').addEventListener('click', () => { settings.overlay = true; syncSettingsForm(); renderOverlay(); save(); $('#omove').focus(); });
+const stage = $('#stage');
+const clampOv = () => { const sw = stage.clientWidth, sh = stage.clientHeight - 48; ui.ov.w = Math.max(200, Math.min(420, ui.ov.w)); ui.ov.h = Math.max(150, Math.min(420, ui.ov.h)); ui.ov.x = Math.max(0, Math.min(sw - Math.min(ov.offsetWidth||ui.ov.w, sw), ui.ov.x)); ui.ov.y = Math.max(0, Math.min(sh - (ov.offsetHeight||40), ui.ov.y)); };
+function dragWith(el, onMove){
+  el.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || (e.target.closest('button') && e.target.closest('button') !== el)) return;
+    if (matchMedia('(max-width:900px)').matches) return;
+    e.preventDefault(); el.setPointerCapture(e.pointerId);
+    const sx = e.clientX, sy = e.clientY, o = {...ui.ov};
+    const mv = ev => { onMove(o, ev.clientX - sx, ev.clientY - sy); clampOv(); renderOverlay(); };
+    const up = () => { el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); save(); };
+    el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up);
+  });
+}
+dragWith($('#ohead'), (o,dx,dy) => { ui.ov.x = o.x + dx; ui.ov.y = o.y + dy; });
+dragWith($('#grip'), (o,dx,dy) => { ui.ov.w = o.w + dx; ui.ov.h = o.h + dy; });
+const arrows = {ArrowLeft:[-1,0], ArrowRight:[1,0], ArrowUp:[0,-1], ArrowDown:[0,1]};
+$('#omove').addEventListener('keydown', e => { const a = arrows[e.key]; if (!a) return; e.preventDefault(); const s = e.shiftKey ? 40 : 10; ui.ov.x += a[0]*s; ui.ov.y += a[1]*s; clampOv(); renderOverlay(); save(); });
+$('#grip').addEventListener('keydown', e => { const a = arrows[e.key]; if (!a) return; e.preventDefault(); ui.ov.w += a[0]*10; ui.ov.h += a[1]*10; clampOv(); renderOverlay(); save(); });
+
+/* ---------- settings view: its own view, a way back, focus/scroll/filter/selection restored ---------- */
+const S = { stats:'#s-stats', temps:'#s-temps', meters:'#s-meters', overlay:'#s-overlay', mini:'#s-mini', signin:'#s-signin' };
+let snapshot = null, returnTo = null, ledgerScroll = 0;
+function syncSettingsForm(){
+  for (const k in S){ const el = $(S[k]); el.checked = settings[k]; el.nextElementSibling.textContent = settings[k] ? 'On' : 'Off'; }
+  $('#s-opacity').value = settings.opacity; $('#o-opacity').textContent = settings.opacity + ' %';
+  $('#s-interval').value = String(settings.interval);
+}
+function openSettings(){
+  returnTo = document.activeElement; ledgerScroll = $('#work').scrollTop;
+  snapshot = JSON.parse(JSON.stringify(settings));
+  $('#work').hidden = true; $('#swork').hidden = false;
+  $('#tools').innerHTML = `<button class="tbtn" id="revert" type="button" disabled>Revert</button><button class="tbtn" id="done" type="button">Back to readings</button>`;
+  $('#ptitle').textContent = 'Settings';
+  $('#revert').addEventListener('click', () => { settings = JSON.parse(JSON.stringify(snapshot)); applySettings(true); $('#sstatus').textContent = 'Reverted to how it was when you opened Settings.'; $('#done').focus(); });
+  $('#done').addEventListener('click', closeSettings);
+  syncSettingsForm(); $('#sstatus').textContent = 'Changes apply as you make them. Revert undoes them.';
+  $('#s-stats').focus();
+}
+const toolsHTML = $('#tools').innerHTML;
+function closeSettings(){
+  $('#swork').hidden = true; $('#work').hidden = false;
+  $('#tools').innerHTML = toolsHTML; $('#ptitle').textContent = 'SpeedMeter';
+  wireTools(); applyFilter();
+  $('#work').scrollTop = ledgerScroll;
+  const t = returnTo && document.contains(returnTo) ? returnTo : $('#openSettings');
+  (t && t.id === 'openSettings' ? $('#openSettings') : t).focus({preventScroll:true});
+}
+function wireTools(){
+  const f = $('#filter'); f.value = ui.filter;
+  f.addEventListener('change', () => { ui.filter = f.value; applyFilter(); });
+  $('#openSettings').addEventListener('click', openSettings);
+}
+function changed(){ const r = $('#revert'); if (r) r.disabled = JSON.stringify(settings) === JSON.stringify(snapshot); }
+for (const k in S) $(S[k]).addEventListener('change', e => { settings[k] = e.target.checked; e.target.nextElementSibling.textContent = settings[k] ? 'On':'Off'; applySettings(false);
+  if (k === 'signin') $('#sstatus').textContent = settings.signin ? 'SpeedMeter will start when you sign in.' : 'SpeedMeter will not start at sign-in.'; });
+$('#s-opacity').addEventListener('input', e => { settings.opacity = +e.target.value; $('#o-opacity').textContent = settings.opacity + ' %'; applySettings(false); });
+$('#s-interval').addEventListener('change', e => { settings.interval = +e.target.value; applySettings(false); });
+function applySettings(form){
+  if (form) syncSettingsForm();
+  const np = pointsFor(settings.interval);
+  if (np !== NP){ NP = np; for (const k in H){ while (H[k].length > NP) H[k].shift(); while (H[k].length < NP) H[k].unshift(H[k][0] ?? null); } }
+  restartTimer(); renderAll(); changed(); save();
+}
+
+/* ---------- theme ---------- */
+const themeBtn = $('#theme');
+function setTheme(t){ document.documentElement.dataset.theme = t; themeBtn.textContent = t === 'dark' ? 'Light theme' : 'Dark theme'; themeBtn.setAttribute('aria-pressed', String(t === 'light')); ui.theme = t; }
+setTheme(ui.theme || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'));
+themeBtn.addEventListener('click', () => { setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'); renderDetail(); save(); });
+
+/* sample events */
+$('#evGpu').addEventListener('click', e => { sim.nvAwake = !sim.nvAwake; e.target.textContent = sim.nvAwake ? 'Let the RTX GPU sleep' : 'Wake the RTX GPU'; e.target.setAttribute('aria-pressed', String(sim.nvAwake)); renderAll(); });
+$('#evUsb').addEventListener('click', e => { sim.usb = !sim.usb; e.target.textContent = sim.usb ? 'Unplug the USB disk' : 'Plug in the USB disk'; e.target.setAttribute('aria-pressed', String(!sim.usb)); renderAll(); });
+
+/* ---------- loop ---------- */
+function save(){ store.set({settings, ui}); }
+function renderAll(){
+  for (const k in cells) updateRow(k);
+  renderDetail(); renderScope(); renderWidget(); renderOverlay();
+  const t = new Date(2026,11,19,14,32,0); t.setSeconds(Math.floor(sim.t*settings.interval)%60);
+  $('#clock').firstChild.nodeValue = '14:32';
+}
+let timer = null;
+function restartTimer(){ clearInterval(timer); timer = setInterval(() => { pending = false; push(step()); renderAll(); }, settings.interval*1000); }
+wireTools();
+applyFilter();
+renderAll();
+if (ui.selected) select(ui.selected, false);
+restartTimer();
+setTimeout(() => { if (pending){ pending = false; renderAll(); } }, 400);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,138 @@
+/* Show the essential pair first. For focusable cells load table.js after the table or port its focus handler. */
+.ts-ledger-room {
+  box-sizing: border-box;
+  display: grid;
+  isolation: isolate;
+  --space: clamp(.875rem, 2.45vw, 2.5rem);
+  padding: var(--space) clamp(.5rem, 50% - 9rem, var(--space));
+  gap: 1.15rem var(--space);
+  align-items: start;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  grid-template-rows: auto auto auto;
+  grid-template-areas:
+    "title tools"
+    "work work"
+    "scope scope";
+}
+.ts-ledger-room > * {
+  margin: 0;
+  min-inline-size: 0;
+}
+.ts-ledger-room :where(label, button, input, select, textarea) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  box-sizing: border-box;
+}
+:where(.ts-ledger-room :is(img, video, svg, canvas)) {
+  display: block;
+  max-inline-size: 100%;
+  block-size: auto;
+  object-fit: contain;
+}
+.ts-ledger-room > .title {
+  grid-area: title;
+  font-weight: 610;
+  line-height: 1.18;
+  letter-spacing: -.025em;
+  text-wrap: balance;
+  font-size: clamp(1.25rem, 1rem + .65vw, 1.8rem);
+  align-self: center;
+}
+.ts-ledger-room > .tools {
+  grid-area: tools;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .55rem 1rem;
+  justify-content: end;
+}
+.ts-ledger-room > .work {
+  grid-area: work;
+  container-type: inline-size;
+  overflow-x: auto;
+  scroll-padding-inline-start: min(42%, 14rem);
+  font-variant-numeric: tabular-nums;
+}
+.ts-ledger-room > .scope {
+  grid-area: scope;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .65rem 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+.ts-ledger-room > .work table {
+  border-collapse: collapse;
+  inline-size: 100%;
+}
+.ts-ledger-room > .work caption {
+  position: sticky;
+  inset-inline-start: 0;
+  box-sizing: border-box;
+  inline-size: 100cqi;
+}
+.ts-ledger-room > .work :is(th,td) {
+  text-align: start;
+  padding: .65rem .8rem;
+  vertical-align: baseline;
+}
+.ts-ledger-room > .work :is(th,td):not(:first-child) {
+  overflow-wrap: break-word;
+}
+.ts-ledger-room > .work [data-code] {
+  white-space: nowrap;
+}
+.ts-ledger-room > .work [data-number] {
+  text-align: end;
+  white-space: nowrap;
+}
+.ts-ledger-room > .work tr > th:first-child {
+  --key: min(42cqi, 14rem);
+  position: sticky;
+  inset-inline-start: 0;
+  box-sizing: border-box;
+  inline-size: var(--key);
+  min-inline-size: var(--key);
+  background: var(--paper,Canvas);
+  color: var(--ink,CanvasText);
+}
+@media (max-width: 810px) {
+  .ts-ledger-room {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(4, auto);
+    grid-template-areas:
+      "title"
+      "tools"
+      "work"
+      "scope";
+    min-block-size: auto;
+  }
+  .ts-ledger-room > .tools {
+    justify-content: start;
+    flex-direction: row;
+    align-items: center;
+  }
+  .ts-ledger-room > .work :is(th,td) {
+    padding-inline: .5rem;
+  }
+}
+.ts-ledger-room {
+  font-family: "Public Sans", system-ui, sans-serif;
+}
+.ts-ledger-room > .title {
+  font-family: "Public Sans", system-ui, sans-serif;
+  font-weight: 630;
+  letter-spacing: normal;
+}
+.ts-ledger-room > .tools {
+  font-weight: 500;
+  letter-spacing: normal;
+}
+.ts-ledger-room :where(button, input, select, textarea) {
+  font: inherit;
+}
+.ts-ledger-room [hidden]:not([hidden="until-found"]) {
+  display: none;
+}

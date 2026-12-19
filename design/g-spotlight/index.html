@@ -1,0 +1,834 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SpeedMeter, concept: Spotlight</title>
+<link rel="stylesheet" href="font.css">
+<style>
+/* ---------- tokens: warm tungsten light on graphite or paper ---------- */
+:root {
+  --m-state: 180ms; --m-close: 120ms; --m-ease: cubic-bezier(.4,0,.2,1); --m-out: cubic-bezier(.22,1,.36,1);
+  color-scheme: dark;
+  --page: #0e0f10; --page-ink: #e9e7e2; --page-muted: #9a978f;
+  --desk: #26231f; --desk-light: #3a342c;
+  --bar: rgb(28 28 30 / .92); --bar-line: rgb(255 255 255 / .07);
+  --surface: #18191b; --surface-2: #202124; --lit: #2a2620;
+  --ink: #eeece7; --muted: #9b998f; --faint: #6c6a64; --line: rgb(255 255 255 / .09);
+  --accent: #f0a63a; --accent-ink: #1b1305; --series: #77746c; --series-2: #57554f;
+  --track: rgb(255 255 255 / .1); --focus: #f6c37a; --shadow: 0 18px 50px rgb(0 0 0 / .5), 0 2px 6px rgb(0 0 0 / .4);
+  --warn: #e38a6a;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --page: #ecebe7; --page-ink: #1b1a17; --page-muted: #5f5d57;
+  --desk: #cfc9bf; --desk-light: #e6e0d4;
+  --bar: rgb(246 245 242 / .94); --bar-line: rgb(0 0 0 / .08);
+  --surface: #fbfaf7; --surface-2: #f2f0eb; --lit: #f6ead6;
+  --ink: #1a1917; --muted: #67645d; --faint: #94918a; --line: rgb(0 0 0 / .09);
+  --accent: #a4560a; --accent-ink: #fff; --series: #9d9a92; --series-2: #c2bfb8;
+  --track: rgb(0 0 0 / .09); --focus: #8a4500; --shadow: 0 18px 50px rgb(40 30 10 / .22), 0 2px 6px rgb(40 30 10 / .14);
+  --warn: #a33d17;
+}
+* { box-sizing: border-box; }
+html { background: var(--page); color: var(--page-ink); }
+body { margin: 0; font: 15px/1.45 "Instrument Sans", system-ui, sans-serif; font-weight: 420; -webkit-font-smoothing: antialiased; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+.num { font-variant-numeric: tabular-nums lining-nums; }
+[hidden] { display: none !important; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---------- page ---------- */
+.page { max-width: 1280px; margin: 0 auto; padding: 26px 24px 40px; }
+.head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin-bottom: 18px; }
+.head h1 { margin: 0; font-size: 30px; line-height: 1.1; }
+.head p { margin: 6px 0 0; max-width: 60ch; color: var(--page-muted); font-size: 16px; }
+.head-side { display: flex; align-items: center; gap: 16px; flex-shrink: 0; }
+.sample-note { color: var(--page-muted); font-size: 14px; }
+.theme { display: inline-flex; padding: 3px; border-radius: 9px; background: color-mix(in oklab, var(--page-ink) 9%, transparent); }
+.theme button { border: 0; background: none; padding: 6px 12px; border-radius: 7px; font-weight: 470; color: var(--page-muted); }
+.theme button[aria-pressed="true"] { background: var(--surface); color: var(--page-ink); box-shadow: 0 1px 2px rgb(0 0 0 / .2); }
+
+/* ---------- desktop with taskbar ---------- */
+.desk { position: relative; height: 780px; border-radius: 14px; overflow: hidden;
+  background: radial-gradient(120% 90% at 18% 8%, var(--desk-light), var(--desk) 62%); }
+.desk-cap { position: absolute; font-size: 13px; color: color-mix(in oklab, var(--page-ink) 62%, transparent); }
+.taskbar { position: absolute; inset: auto 0 0 0; height: 48px; display: flex; align-items: center; gap: 4px; padding: 0 10px;
+  background: var(--bar); border-top: 1px solid var(--bar-line); backdrop-filter: blur(18px); color: var(--ink); }
+.apps { display: flex; gap: 4px; margin: 0 auto 0 0; }
+.app { width: 40px; height: 40px; border-radius: 6px; display: grid; place-items: center; color: var(--muted); }
+.app svg { width: 22px; height: 22px; }
+.tray { display: flex; align-items: center; gap: 2px; }
+.clock { padding: 0 8px; text-align: right; font-size: 12px; line-height: 1.3; }
+
+/* the widget: fixed widths, tabular figures */
+.widget { height: 44px; display: flex; align-items: center; gap: 14px; padding: 0 10px; border: 0; border-radius: 6px; background: none; text-align: left; }
+.widget:hover, .widget[aria-expanded="true"] { background: color-mix(in oklab, var(--ink) 8%, transparent); }
+.w-col { display: grid; grid-template-columns: auto auto; column-gap: 6px; font-size: 12.5px; line-height: 17px; align-items: center; }
+.w-lab { color: var(--muted); font-size: 11.5px; }
+.w-val { text-align: right; font-variant-numeric: tabular-nums lining-nums; white-space: nowrap; }
+.w-net .w-val { width: 7.6ch; }
+.w-stat { display: flex; align-items: center; gap: 5px; }
+.w-stat .w-col { grid-template-columns: auto; justify-items: end; }
+.w-stat .w-lab { justify-self: start; }
+.w-pc { width: 4.6ch; }
+.w-t { width: 4ch; color: var(--muted); }
+.w-gb { width: 6.4ch; }
+.w-asleep { color: var(--muted); }
+.w-meter { width: 4px; height: 30px; border-radius: 2px; background: var(--track); position: relative; overflow: hidden; }
+.w-meter i { position: absolute; inset: auto 0 0 0; height: var(--v, 0%); background: var(--ink); border-radius: 2px; }
+.w-meter.off i { height: 0; }
+.w-row2 { display: flex; gap: 4px; }
+
+/* ---------- the panel: one decision at a time ---------- */
+.panel { position: absolute; right: 150px; bottom: 60px; width: 420px; max-height: 640px; display: flex; flex-direction: column;
+  border-radius: 12px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow); overflow: hidden; }
+.panel[data-open="false"] { display: none; }
+.p-scope { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 18px 10px; font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--line); }
+.p-scope b { color: var(--ink); font-weight: 520; }
+.p-scope .stale { color: var(--warn); }
+.p-scroll { overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+
+/* starter grid (ts-spotlight) adapted to a 420 px panel: decision, evidence, edit, action */
+.ts-spotlight { display: grid; grid-template-columns: minmax(0,1fr); gap: 14px; padding: 18px 20px 18px;
+  grid-template-areas: "work" "detail" "edges" "actions"; line-height: 1.45; overflow-wrap: anywhere; }
+.ts-spotlight > * { margin: 0; min-inline-size: 0; }
+.ts-spotlight > .work { grid-area: work; }
+.ts-spotlight > .detail { grid-area: detail; display: grid; gap: 12px; }
+.ts-spotlight > .edges { grid-area: edges; }
+.ts-spotlight > .actions { grid-area: actions; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.stage { background: radial-gradient(90% 120% at 30% 0%, var(--lit), transparent 70%); margin: -18px -20px 0; padding: 18px 20px 0; }
+.ts-title { font-family: "Instrument Sans", system-ui, sans-serif; font-weight: 520; letter-spacing: normal; }
+.s-name { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 15px; }
+.s-name h2 { margin: 0; font-size: 17px; color: var(--accent); }
+.s-name span { color: var(--muted); font-size: 13px; text-align: right; }
+.big { display: flex; align-items: baseline; gap: 8px; margin: 2px 0 4px; line-height: 1; }
+.big .n { font-size: 64px; font-weight: 520; letter-spacing: -.02em; font-variant-numeric: tabular-nums lining-nums; }
+.big .u { font-size: 22px; color: var(--muted); font-weight: 470; }
+.big .n.word { font-size: 44px; letter-spacing: -.01em; color: var(--muted); }
+.finding { font-size: 15px; color: var(--ink); max-width: 36ch; min-height: 2.9em; margin: 4px 0 0; }
+figure { margin: 0; }
+.chart { display: block; width: 100%; height: 176px; overflow: visible; }
+.chart text { font-family: inherit; font-variant-numeric: tabular-nums lining-nums; }
+.facts { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px 16px; margin: 0; }
+.facts div { min-width: 0; }
+.facts dt { font-size: 12.5px; color: var(--muted); }
+.facts dd { margin: 0; font-size: 16px; font-variant-numeric: tabular-nums lining-nums; }
+.facts dd small { color: var(--muted); font-size: 13px; }
+.meter { display: grid; gap: 5px; }
+.meter p { margin: 0; font-size: 14px; }
+.meter p .num { font-size: 16px; }
+.bar { height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; }
+.bar i { display: block; height: 100%; width: var(--v); background: var(--ink); border-radius: 4px; }
+
+/* the muted edges: everything not in the light */
+.edges h3 { margin: 4px 0 6px; font-size: 13px; font-weight: 470; color: var(--muted); }
+.e-list { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 2px 10px; margin: 0; padding: 0; list-style: none; }
+.e-btn { width: 100%; display: grid; gap: 0; text-align: left; border: 0; background: none; padding: 7px 8px; border-radius: 8px; color: var(--faint); min-height: 44px; }
+.e-btn .e-n { font-size: 12.5px; line-height: 1.3; font-weight: 470; }
+.e-btn .e-v { font-size: 15.5px; line-height: 1.3; color: var(--muted); font-variant-numeric: tabular-nums lining-nums; }
+.e-btn:hover { background: color-mix(in oklab, var(--ink) 5%, transparent); }
+.e-btn:hover .e-v, .e-btn:focus-visible .e-v { color: var(--ink); }
+.e-btn[aria-pressed="true"] { background: color-mix(in oklab, var(--accent) 12%, transparent); }
+.e-btn[aria-pressed="true"] .e-n { color: var(--accent); }
+.e-btn[aria-pressed="true"] .e-v { color: var(--ink); }
+.e-v.unavail, .e-v.pending { font-style: normal; color: var(--faint); }
+.stale-all .e-v, .stale-all .big .n, .stale-all .facts dd { color: var(--faint) !important; }
+.keys { font-size: 12.5px; color: var(--faint); margin: 6px 0 0; }
+
+/* the one strong action: starter .ts-button */
+.ts-button { --ts-fill: var(--accent); --ts-label: var(--accent-ink); display: inline-block; position: relative; isolation: isolate; min-block-size: 2.75rem; padding: .5em 1em;
+  appearance: none; border: 0; border-radius: .65em; color: var(--ts-label); background: transparent; font-size: 15px; font-weight: 590; line-height: 1.28; cursor: pointer; touch-action: manipulation; }
+.ts-button::before { content: ""; position: absolute; z-index: -1; inset: 0; pointer-events: none; background: var(--ts-fill); border-radius: inherit;
+  box-shadow: inset 0 .11em .08em -.04em rgb(255 255 255 / .38), inset 0 -.16em .1em -.04em rgb(0 0 0 / .24), 0 .13em .24em rgb(0 0 0 / .15); }
+.ts-button:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+@media (prefers-reduced-motion: no-preference) { .ts-button::before { transition: transform 230ms cubic-bezier(.23,1,.32,1); } }
+@media (hover: hover) and (pointer: fine) { .ts-button:hover::before { transform: translateY(-1px); } }
+.ts-button:active::before { transform: translateY(1px); }
+.link { border: 0; background: none; padding: 10px 2px; color: var(--ink); font-weight: 470; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--faint); }
+.quiet { color: var(--muted); font-size: 14px; }
+
+/* settings: its own view with a way back */
+.set { display: grid; gap: 4px; padding: 14px 20px 20px; }
+.back { justify-self: start; display: inline-flex; align-items: center; gap: 6px; }
+.set h2 { margin: 6px 0 2px; font-size: 22px; }
+.set .lede { margin: 0 0 8px; color: var(--muted); font-size: 14px; }
+.set h3 { margin: 14px 0 2px; font-size: 13px; font-weight: 470; color: var(--muted); }
+.opt { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 2px 14px; align-items: center; padding: 9px 0; border-top: 1px solid var(--line); }
+.opt label { font-size: 15px; font-weight: 470; }
+.opt .hint { grid-column: 1; font-size: 13px; color: var(--muted); }
+.opt .hint .num { color: var(--ink); }
+.switch { appearance: none; width: 40px; height: 24px; border-radius: 12px; background: var(--track); position: relative; margin: 0; cursor: pointer; grid-row: 1 / span 2; grid-column: 2; }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--muted); }
+.switch:checked { background: var(--accent); }
+.switch:checked::after { left: 19px; background: var(--accent-ink); }
+@media (prefers-reduced-motion: no-preference) { .switch::after { transition: left var(--m-state) var(--m-ease); } }
+.range { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0,1fr) 5.5ch; gap: 12px; align-items: center; }
+.range input { width: 100%; accent-color: var(--accent); min-height: 28px; }
+.range output { text-align: right; font-variant-numeric: tabular-nums; font-size: 16px; }
+.confirm { grid-column: 1 / -1; margin-top: 8px; padding: 12px; border-radius: 10px; background: var(--surface-2); display: grid; gap: 10px; font-size: 14px; }
+.confirm p { margin: 0; }
+.confirm .row { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+.confirm progress { width: 100%; height: 6px; accent-color: var(--accent); }
+.confirm .err { color: var(--warn); }
+
+/* ---------- overlay & miniature ---------- */
+.ovl { position: absolute; left: 44px; top: 66px; width: 268px; min-width: 220px; max-width: 420px; border-radius: 12px; color: var(--ink);
+  background: color-mix(in oklab, var(--surface) calc(var(--op, 90) * 1%), transparent); box-shadow: var(--shadow); backdrop-filter: blur(10px); }
+.o-head { display: flex; align-items: center; gap: 4px; padding: 6px 6px 0 12px; cursor: grab; touch-action: none; user-select: none; }
+.o-head:active { cursor: grabbing; }
+.o-title { flex: 1; font-size: 12.5px; color: var(--muted); }
+.ibtn { width: 30px; height: 30px; display: grid; place-items: center; border: 0; background: none; border-radius: 6px; color: var(--muted); }
+.ibtn:hover { background: color-mix(in oklab, var(--ink) 9%, transparent); color: var(--ink); }
+.ibtn svg { width: 16px; height: 16px; }
+.o-body { padding: 0 14px 14px; }
+.o-name { font-size: 14px; color: var(--accent); font-weight: 520; margin: 0; }
+.o-big { display: flex; align-items: baseline; gap: 6px; line-height: 1.05; }
+.o-big .n { font-size: 38px; font-weight: 520; font-variant-numeric: tabular-nums lining-nums; letter-spacing: -.01em; }
+.o-big .u { font-size: 16px; color: var(--muted); }
+.o-trace { display: block; width: 100%; height: 46px; margin: 6px 0 8px; }
+.o-rest { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 2px 12px; font-size: 12.5px; color: var(--muted); margin: 0; padding: 0; list-style: none; }
+.o-rest .num { color: var(--ink); }
+.grip { position: absolute; right: 2px; bottom: 2px; width: 22px; height: 22px; border: 0; background: none; cursor: nwse-resize; color: var(--faint); padding: 0; touch-action: none; }
+.grip svg { width: 12px; height: 12px; margin: 6px 0 0 6px; }
+.mini { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 4px 0 12px; border-radius: 10px; color: var(--ink);
+  background: color-mix(in oklab, var(--surface) calc(var(--op, 90) * 1%), transparent); box-shadow: var(--shadow); width: max-content; cursor: grab; touch-action: none; }
+.mini .m-name { font-size: 12.5px; color: var(--accent); font-weight: 520; }
+.mini .m-val { font-size: 15px; font-variant-numeric: tabular-nums lining-nums; width: 8.2ch; text-align: right; }
+.mini svg.m-tr { width: 56px; height: 20px; }
+.ovl.is-mini { width: auto !important; min-width: 0; background: none; box-shadow: none; backdrop-filter: none; }
+.mini-demo { position: absolute; left: 44px; top: 498px; }
+
+/* sample events */
+.events { margin-top: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; font-size: 14px; color: var(--page-muted); }
+.events button { border: 1px solid color-mix(in oklab, var(--page-ink) 18%, transparent); background: none; color: var(--page-ink); padding: 7px 12px; border-radius: 8px; min-height: 36px; }
+.events button[aria-pressed="true"] { background: color-mix(in oklab, var(--page-ink) 10%, transparent); }
+.notes { margin-top: 10px; color: var(--page-muted); font-size: 14px; max-width: 90ch; }
+
+@media (max-width: 900px) {
+  .head { flex-direction: column; align-items: flex-start; }
+  .desk { height: auto; display: flex; flex-direction: column; gap: 18px; padding: 18px 12px 66px; }
+  .panel, .ovl, .mini-demo { position: static; width: 100% !important; max-width: 420px; }
+  .panel[data-open="false"] { display: none; }
+  .desk-cap { position: static; }
+  .apps .app:nth-child(n+3) { display: none; }
+  .w-stat { display: none; }
+  .clock { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="head">
+    <div>
+      <h1 class="ts-title">Spotlight</h1>
+      <p>One metric at a time stands in the light, large, with its last minute as proof. Everything else waits at the edges, muted, until you pick it.</p>
+    </div>
+    <div class="head-side">
+      <span class="sample-note">Sample data, generated in this page</span>
+      <div class="theme" role="group" aria-label="Theme">
+        <button type="button" data-theme-set="dark" aria-pressed="true">Dark</button>
+        <button type="button" data-theme-set="light" aria-pressed="false">Light</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="desk" id="desk">
+    <!-- floating overlay -->
+    <p class="desk-cap" style="left:44px;top:38px">Floating overlay, drag it by its top, resize from the corner</p>
+    <section class="ovl" id="ovl" aria-label="SpeedMeter overlay">
+      <div class="o-full" id="oFull">
+        <div class="o-head" id="oHead">
+          <span class="o-title">SpeedMeter</span>
+          <button class="ibtn" id="oMove" type="button" aria-label="Move overlay with arrow keys" title="Move (arrow keys)"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="5" cy="4" r="1.3"/><circle cx="11" cy="4" r="1.3"/><circle cx="5" cy="8" r="1.3"/><circle cx="11" cy="8" r="1.3"/><circle cx="5" cy="12" r="1.3"/><circle cx="11" cy="12" r="1.3"/></svg></button>
+          <button class="ibtn" id="oFold" type="button" aria-label="Fold to miniature" title="Fold to miniature"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 11h10"/></svg></button>
+          <button class="ibtn" id="oClose" type="button" aria-label="Close overlay" title="Close"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+        </div>
+        <div class="o-body">
+          <p class="o-name" id="oName">Network</p>
+          <div class="o-big"><span class="n" id="oVal">0</span><span class="u" id="oUnit"></span></div>
+          <svg class="o-trace" id="oTrace" aria-hidden="true"></svg>
+          <ul class="o-rest" id="oRest"></ul>
+        </div>
+        <button class="grip" id="oGrip" type="button" aria-label="Resize overlay with arrow keys" title="Resize"><svg viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M11 3L3 11M11 7L7 11"/></svg></button>
+      </div>
+      <div class="mini" id="oMini" hidden>
+        <span class="m-name" id="omName">Network</span>
+        <span class="m-val" id="omVal"></span>
+        <svg class="m-tr" id="omTr" aria-hidden="true"></svg>
+        <button class="ibtn" id="oUnfold" type="button" aria-label="Unfold overlay" title="Unfold"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="1.5"/></svg></button>
+      </div>
+    </section>
+
+    <p class="desk-cap" style="left:44px;top:470px">Miniature form, the same overlay folded to one line</p>
+    <div class="mini-demo" aria-label="Miniature overlay, example">
+      <div class="mini" style="cursor:default">
+        <span class="m-name" id="mdName">Network</span>
+        <span class="m-val" id="mdVal"></span>
+        <svg class="m-tr" id="mdTr" aria-hidden="true"></svg>
+        <span class="ibtn" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="10" height="10" rx="1.5"/></svg></span>
+      </div>
+    </div>
+
+    <!-- the panel -->
+    <section class="panel" id="panel" data-open="true" aria-label="SpeedMeter details">
+      <div class="p-scope" id="scope">
+        <span><b>SpeedMeter</b> · <span id="scopeState" class="num">Reading…</span></span>
+        <span id="scopeRefresh" class="num">every 1 s</span>
+      </div>
+      <div class="p-scroll" id="pScroll">
+        <!-- view 1: the spotlight -->
+        <div class="ts-spotlight" id="viewSpot">
+          <div class="work stage" aria-live="off">
+            <div class="s-name"><h2 class="ts-title" id="sName">Network</h2><span id="sSub"></span></div>
+            <div class="big" id="sBig"><span class="n" id="sVal">0</span><span class="u" id="sUnit"></span></div>
+            <p class="finding" id="sFinding"></p>
+          </div>
+          <div class="detail">
+            <figure data-picture>
+              <svg class="chart" id="chart" role="img" aria-labelledby="chartDesc"></svg>
+              <figcaption class="sr" id="chartDesc"></figcaption>
+            </figure>
+            <div id="sFacts"></div>
+          </div>
+          <div class="edges">
+            <h3 id="edgesHead">Pick what to put in the light</h3>
+            <ul class="e-list" id="eList" role="group" aria-labelledby="edgesHead"></ul>
+            <p class="keys">Arrow keys move, Enter picks. S opens settings.</p>
+          </div>
+          <div class="actions">
+            <button class="ts-button" id="pin" type="button">Show Network in overlay</button>
+            <button class="link" id="openSet" type="button" aria-keyshortcuts="S">Settings</button>
+          </div>
+        </div>
+
+        <!-- view 2: settings -->
+        <form class="set" id="viewSet" hidden onsubmit="return false">
+          <button class="link back" id="back" type="button"><span aria-hidden="true">‹</span> <span id="backLabel">Back to Network</span></button>
+          <h2 class="ts-title" id="setTitle" tabindex="-1">Settings</h2>
+          <p class="lede">Changes apply at once. The taskbar and overlay below show the result.</p>
+
+          <h3>Taskbar</h3>
+          <div class="opt"><label for="o-stats">System stats in the taskbar</label><input class="switch" type="checkbox" role="switch" id="o-stats" data-set="stats"><span class="hint">Adds <span class="num" id="h-stats"></span></span></div>
+          <div class="opt"><label for="o-temps">Temperatures</label><input class="switch" type="checkbox" role="switch" id="o-temps" data-set="temps"><span class="hint">Adds <span class="num" id="h-temps"></span> beside processor and graphics</span></div>
+          <div class="opt"><label for="o-ind">0–100 % indicators</label><input class="switch" type="checkbox" role="switch" id="o-ind" data-set="ind"><span class="hint">A small fill beside each stat, used ÷ capacity</span></div>
+
+          <h3>Floating overlay</h3>
+          <div class="opt"><label for="o-ovl">Floating overlay</label><input class="switch" type="checkbox" role="switch" id="o-ovl" data-set="ovl"><span class="hint">Stays on top, works without the taskbar</span></div>
+          <div class="opt"><label for="o-mini">One-line miniature</label><input class="switch" type="checkbox" role="switch" id="o-mini" data-set="mini"><span class="hint">Folds the overlay to <span class="num" id="h-mini"></span></span></div>
+          <div class="opt"><label for="o-op">Overlay opacity</label>
+            <div class="range"><input type="range" id="o-op" min="20" max="100" step="5" data-set="op"><output id="o-op-out" for="o-op" class="num">90 %</output></div></div>
+
+          <h3>Readings</h3>
+          <div class="opt"><label for="o-int">Refresh every</label>
+            <div class="range"><input type="range" id="o-int" min="0" max="6" step="1" data-set="int" aria-valuetext="1 second"><output id="o-int-out" for="o-int" class="num">1 s</output></div>
+            <span class="hint">Faster uses a little more processor time</span></div>
+
+          <h3>Start</h3>
+          <div class="opt"><label for="o-start">Start at sign-in</label><input class="switch" type="checkbox" role="switch" id="o-start"><span class="hint" id="startHint">On Windows this installs a copy into Program Files</span>
+            <div class="confirm" id="startBox" hidden aria-live="polite"></div>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- taskbar -->
+    <div class="taskbar" role="toolbar" aria-label="Taskbar (mock)">
+      <div class="apps" aria-hidden="true">
+        <span class="app"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg></span>
+        <span class="app"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.4 3.6 5.4 3.6 8.5s-1 6.1-3.6 8.5c-2.6-2.4-3.6-5.4-3.6-8.5s1-6.1 3.6-8.5z"/></svg></span>
+        <span class="app"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg></span>
+        <span class="app"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M7.5 9.5l3 2.5-3 2.5M12.5 15h4"/></svg></span>
+        <span class="app"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 4.5h14v15H5z"/><path d="M8.5 9h7M8.5 12.5h7M8.5 16h4"/></svg></span>
+      </div>
+      <div class="tray">
+        <button class="widget" id="widget" type="button" aria-expanded="true" aria-controls="panel" aria-label="SpeedMeter, open details">
+          <span class="w-col w-net"><span class="w-lab">Down</span><span class="w-val" id="wDown"></span><span class="w-lab">Up</span><span class="w-val" id="wUp"></span></span>
+          <span class="w-stat" data-w="cpu"><span class="w-meter"><i></i></span><span class="w-col"><span class="w-lab">CPU</span><span class="w-row2"><span class="w-val w-pc"></span><span class="w-val w-t"></span></span></span></span>
+          <span class="w-stat" data-w="gpu"><span class="w-meter"><i></i></span><span class="w-col"><span class="w-lab">NVIDIA</span><span class="w-row2"><span class="w-val w-pc"></span><span class="w-val w-t"></span></span></span></span>
+          <span class="w-stat" data-w="mem"><span class="w-meter"><i></i></span><span class="w-col"><span class="w-lab">Memory</span><span class="w-val w-gb"></span></span></span>
+          <span class="w-stat" data-w="disk"><span class="w-meter"><i></i></span><span class="w-col"><span class="w-lab">Disk</span><span class="w-val w-pc"></span></span></span>
+        </button>
+        <span class="clock num" aria-hidden="true"><span id="clock">14:32</span><br>19/12/2026</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="events" role="group" aria-label="Sample events">
+    <span>Try a sample event:</span>
+    <button type="button" id="evWake" aria-pressed="false">Wake NVIDIA GPU</button>
+    <button type="button" id="evMount" aria-pressed="false">Unmount SanDisk</button>
+    <button type="button" id="evPlug" aria-pressed="false">Unplug SanDisk</button>
+    <button type="button" id="evPause" aria-pressed="false">Pause readings</button>
+  </div>
+  <p class="notes">All numbers are sample data that follow a seeded pattern: a download burst about every 45 seconds, the processor and its temperature following it. Asleep, not mounted, waiting for a first reading and stale readings are each shown in words, never as zero. Click the widget to close and reopen the panel.</p>
+</div>
+
+<script>
+(() => {
+'use strict';
+const $ = (s, r = document) => r.querySelector(s);
+const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+const NS = 'http://www.w3.org/2000/svg';
+const N = 60;
+const INTS = [0.25, 0.5, 1, 2, 3, 5, 10];
+
+/* ---------- stored choices ---------- */
+const defaults = { theme: 'dark', stats: true, temps: true, ind: true, ovl: true, mini: false, op: 90, int: 2, start: false, sel: 'net', pin: 'net', ox: null, oy: null, ow: 268 };
+let S = { ...defaults };
+try { Object.assign(S, JSON.parse(localStorage.getItem('sm-spotlight') || '{}')); } catch (e) {}
+const save = () => { try { localStorage.setItem('sm-spotlight', JSON.stringify(S)); } catch (e) {} };
+
+/* ---------- seeded sample data ---------- */
+let seed = 20261219;
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const hist = {}; ['down','up','cpu','ctemp','nv','ntemp','intel','mem','d1','d1r','d1w','d2','d2r','d2w'].forEach(k => hist[k] = []);
+const ev = { nvAwake: false, nvPending: false, d2Mounted: true, d2Plugged: true, d2Pending: false, paused: false };
+let tick = 0, lastReading = Date.now(), pending = true;
+let today = { rx: 3.42 * 1024 ** 3, tx: 412 * 1024 ** 2 };
+let st = { cpu: 18, ctemp: 54, mem: 7.0, ntemp: 50 };
+function step() {
+  tick++;
+  const ph = tick % 45, burst = ph >= 28 && ph < 40;
+  const down = burst ? (7.6 + rnd() * 1.8) * 1048576 * (ph === 28 || ph === 39 ? .55 : 1) : (0.8 + rnd() * 0.9) * 1048576;
+  const up = burst ? (260 + rnd() * 140) * 1024 : (rnd() < .15 ? 0 : (40 + rnd() * 120) * 1024);
+  const cpuT = burst ? 46 + rnd() * 14 : 11 + rnd() * 10;
+  st.cpu += (cpuT - st.cpu) * .55;
+  st.ctemp += ((47 + st.cpu * .42) - st.ctemp) * .18;
+  st.mem = Math.min(8.4, Math.max(6.6, st.mem + (burst ? .03 : -.008) + (rnd() - .5) * .02));
+  push('down', down); push('up', up); push('cpu', st.cpu); push('ctemp', st.ctemp);
+  push('intel', 6 + rnd() * 9 + (burst ? 6 : 0)); push('mem', st.mem);
+  if (ev.nvAwake && !ev.nvPending) { const v = 28 + rnd() * 18; st.ntemp += ((50 + v * .3) - st.ntemp) * .25; push('nv', v); push('ntemp', st.ntemp); }
+  else { push('nv', null); push('ntemp', null); if (ev.nvPending && tick > ev.nvPending) ev.nvPending = false; }
+  const w = ph > 30 && ph < 36;
+  push('d1', w ? 38 + rnd() * 25 : 2 + rnd() * 8); push('d1r', (w ? 4 : 0.2 + rnd() * 2.5) * 1048576); push('d1w', (w ? 40 + rnd() * 20 : rnd() * 1.2) * 1048576);
+  if (ev.d2Plugged && ev.d2Mounted && !ev.d2Pending) { push('d2', rnd() * 4); push('d2r', rnd() * 0.4 * 1048576); push('d2w', 0); }
+  else { push('d2', null); push('d2r', null); push('d2w', null); if (ev.d2Pending && tick > ev.d2Pending) ev.d2Pending = false; }
+  today.rx += down * INTS[S.int]; today.tx += up * INTS[S.int];
+}
+function push(k, v) { const a = hist[k]; a.push(v); if (a.length > N + 1) a.shift(); }
+for (let i = 0; i < N + 1; i++) step();
+const last = k => hist[k][hist[k].length - 1];
+const win = k => hist[k].slice(-N);
+
+/* ---------- formatting: value and unit kept apart, read together ---------- */
+function speed(b) { if (b == null) return ['—', '']; if (b < 1024) return [Math.round(b) + '', 'B/s']; if (b < 1048576) return [Math.round(b / 1024) + '', 'KB/s']; return [(b / 1048576).toFixed(1), 'MB/s']; }
+const sp = b => speed(b).join(' ');
+const bytes = b => b >= 1024 ** 3 ? (b / 1024 ** 3).toFixed(2) + ' GB' : Math.round(b / 1048576) + ' MB';
+const pct = v => Math.round(v) + ' %';
+const deg = v => Math.round(v) + ' °C';
+const ago = i => { const s = Math.round((N - 1 - i) * INTS[S.int]); return s <= 0 ? 'just now' : s + ' s ago'; };
+function niceMax(v, steps) { for (const s of steps) if (v <= s) return s; return steps[steps.length - 1]; }
+const MB = 1048576;
+
+/* ---------- the metrics: what each spotlight says ---------- */
+const DISK1 = { name: 'CT500P3SSD8', total: 457.4, free: 221.8 };
+const DISK2 = { name: 'SanDisk Optimus GX 7100 1TB', total: 931.5, free: 349.7 };
+function metrics() {
+  const m = ['net', 'cpu', 'temp', 'gpu', 'mem', 'd1'];
+  if (ev.d2Plugged) m.push('d2');
+  return m;
+}
+const NAMES = { net: 'Network', cpu: 'Processor', temp: 'Temperatures', gpu: 'Graphics', mem: 'Memory', d1: DISK1.name, d2: DISK2.name };
+function peakOf(a) { let mi = -1, mv = -Infinity; a.forEach((v, i) => { if (v != null && v > mv) { mv = v; mi = i; } }); return [mi, mv]; }
+
+function model(id) {
+  const P = pending;
+  switch (id) {
+    case 'net': {
+      const d = win('down'), [pi, pv] = peakOf(d), [n, u] = speed(last('down'));
+      const max = niceMax(Math.max(...d, ...win('up')) * 1.08, [256*1024, 512*1024, MB, 2*MB, 5*MB, 10*MB, 20*MB, 50*MB, 100*MB, 1000*MB]);
+      const burst = pv > last('down') * 1.4;
+      return { sub: 'download now', n, u,
+        finding: burst ? `Peaked at ${sp(pv)} ${ago(pi)}. Upload is ${sp(last('up'))}.` : `Download is near its peak of ${sp(pv)}. Upload is ${sp(last('up'))}.`,
+        series: [{ k: 'down', label: 'Down', fmt: sp, emph: true }, { k: 'up', label: 'Up', fmt: sp }],
+        yMax: max, yFmt: v => sp(v), peak: burst ? [pi, pv, `Peak ${sp(pv)}`] : null,
+        facts: `<dl class="facts"><div><dt>Received today</dt><dd>${bytes(today.rx)}</dd></div><div><dt>Sent today</dt><dd>${bytes(today.tx)}</dd></div></dl><p class="quiet" style="margin:0">Today's totals reset at midnight.</p>`,
+        mini: sp(last('down')) };
+    }
+    case 'cpu': {
+      const a = win('cpu'), [pi, pv] = peakOf(a), v = last('cpu');
+      return { sub: 'in use now', n: Math.round(v) + '', u: '%',
+        finding: pv > v * 1.4 ? `Busiest ${ago(pi)} at ${pct(pv)}. Temperature is ${deg(last('ctemp'))}.` : `Holding near ${pct(v)} for the last minute. Temperature is ${deg(last('ctemp'))}.`,
+        series: [{ k: 'cpu', label: 'Processor', fmt: pct, emph: true }], yMax: 100, limit: [100, '100 %'], peak: pv > v * 1.4 ? [pi, pv, `Peak ${pct(pv)}`] : null,
+        facts: `<dl class="facts"><div><dt>Temperature</dt><dd>${deg(last('ctemp'))}</dd></div><div><dt>Highest this minute</dt><dd>${pct(pv)}</dd></div></dl>`,
+        mini: pct(v) };
+    }
+    case 'temp': {
+      const a = win('ctemp'), [pi, pv] = peakOf(a), v = last('ctemp');
+      const nv = last('ntemp');
+      return { sub: 'processor now', n: Math.round(v) + '', u: '°C',
+        finding: `Processor ${deg(v)}, highest this minute ${deg(pv)}. ` + (nv == null ? (ev.nvPending ? 'NVIDIA is waking, first reading pending.' : 'NVIDIA is asleep, so it has no temperature.') : `NVIDIA ${deg(nv)}.`),
+        series: [{ k: 'ctemp', label: 'Processor', fmt: deg, emph: true }, { k: 'ntemp', label: 'NVIDIA', fmt: deg, gapLabel: ev.nvPending ? 'Waking' : 'NVIDIA asleep' }],
+        yMin: 30, yMax: 100, peak: pv > v + 3 ? [pi, pv, `Peak ${deg(pv)}`] : null,
+        facts: `<dl class="facts"><div><dt>Processor</dt><dd>${deg(v)}</dd></div><div><dt>NVIDIA GeForce RTX 4070</dt><dd>${nv == null ? (ev.nvPending ? '<small>Waiting for first reading</small>' : '<small>Asleep, no reading</small>') : deg(nv)}</dd></div></dl><p class="quiet" style="margin:0">Intel GPU reports no temperature.</p>`,
+        mini: deg(v) };
+    }
+    case 'gpu': {
+      const nv = last('nv'), it = last('intel'), awake = nv != null;
+      const emph = awake ? 'nv' : 'intel';
+      const a = win(emph), [pi, pv] = peakOf(a);
+      return { sub: awake ? 'NVIDIA in use' : 'Intel active time', n: Math.round(awake ? nv : it) + '', u: '%',
+        finding: awake ? `NVIDIA GeForce RTX 4070 Laptop GPU at ${pct(nv)}, ${deg(last('ntemp'))}. Intel GPU active ${pct(it)} of the time.`
+          : (ev.nvPending ? `NVIDIA is waking up, first reading pending. Intel GPU is active ${pct(it)} of the time.` : `NVIDIA is asleep, powered down by the laptop. Intel GPU is active ${pct(it)} of the time.`),
+        series: awake ? [{ k: 'nv', label: 'NVIDIA', fmt: pct, emph: true }, { k: 'intel', label: 'Intel', fmt: pct }]
+          : [{ k: 'intel', label: 'Intel', fmt: pct, emph: true }, { k: 'nv', label: 'NVIDIA', fmt: pct, gapLabel: ev.nvPending ? 'NVIDIA waking' : 'NVIDIA asleep' }],
+        yMax: 100, limit: [100, '100 %'], peak: pv > (awake ? nv : it) * 1.5 ? [pi, pv, `Peak ${pct(pv)}`] : null,
+        facts: `<dl class="facts"><div><dt>NVIDIA GeForce RTX 4070 Laptop GPU</dt><dd>${awake ? pct(nv) + ' <small>· ' + deg(last('ntemp')) + '</small>' : (ev.nvPending ? '<small>Waiting for first reading</small>' : '<small>Asleep, no reading</small>')}</dd></div><div><dt>Intel GPU, active time</dt><dd>${pct(it)}</dd></div></dl>`,
+        mini: awake ? pct(nv) : 'Intel ' + pct(it) };
+    }
+    case 'mem': {
+      const v = last('mem'), total = 31.0;
+      return { sub: 'in use now', n: v.toFixed(1), u: 'GB',
+        finding: `${v.toFixed(1)} of ${total.toFixed(1)} GB in use, ${Math.round(v / total * 100)} %. ${(total - v).toFixed(1)} GB is free.`,
+        series: [{ k: 'mem', label: 'Used', fmt: x => x.toFixed(1) + ' GB', emph: true }], yMax: total, limit: [total, '31.0 GB installed'],
+        facts: meter(`<span class="num">${v.toFixed(1)} GB</span> used of <span class="num">${total.toFixed(1)} GB</span>`, v / total),
+        mini: v.toFixed(1) + ' GB' };
+    }
+    case 'd1': case 'd2': {
+      const D = id === 'd1' ? DISK1 : DISK2, k = id;
+      const unmounted = id === 'd2' && !ev.d2Mounted, waiting = id === 'd2' && ev.d2Pending;
+      const v = last(k);
+      if (unmounted || waiting || v == null) {
+        return { sub: 'USB disk', n: unmounted ? 'Not mounted' : 'Reading…', u: '', word: true,
+          finding: unmounted ? 'Plugged in but not mounted, so there is nothing to read or write.' : 'Plugged in. Waiting for the first reading.',
+          series: [{ k, label: 'Busy', fmt: pct, emph: true, gapLabel: unmounted ? 'Not mounted' : 'Waiting' }], yMax: 100, limit: [100, '100 %'],
+          facts: `<dl class="facts"><div><dt>Total size</dt><dd>${D.total.toFixed(1)} GB</dd></div><div><dt>Free space</dt><dd><small>${unmounted ? 'Unknown until mounted' : 'Pending'}</small></dd></div></dl>`,
+          mini: unmounted ? 'not mounted' : 'reading…' };
+      }
+      const a = win(k), [pi, pv] = peakOf(a), used = D.total - D.free;
+      return { sub: (id === 'd1' ? 'system disk' : 'USB disk') + ', busy now', n: Math.round(v) + '', u: '%',
+        finding: pv > v * 1.6 && pv > 15 ? `Busiest ${ago(pi)} at ${pct(pv)}. Reading ${sp(last(k + 'r'))}, writing ${sp(last(k + 'w'))}.` : `Reading ${sp(last(k + 'r'))}, writing ${sp(last(k + 'w'))}.`,
+        series: [{ k, label: 'Busy', fmt: pct, emph: true }], yMax: 100, limit: [100, '100 %'], peak: pv > v * 1.6 && pv > 15 ? [pi, pv, `Peak ${pct(pv)}`] : null,
+        facts: `<dl class="facts"><div><dt>Read</dt><dd>${sp(last(k + 'r'))}</dd></div><div><dt>Write</dt><dd>${sp(last(k + 'w'))}</dd></div></dl>` +
+          meter(`<span class="num">${D.free.toFixed(1)} GB</span> free of <span class="num">${D.total.toFixed(1)} GB</span>`, used / D.total),
+        mini: pct(v) };
+    }
+  }
+}
+function meter(text, f) { return `<div class="meter"><p>${text}</p><div class="bar" aria-hidden="true"><i style="--v:${(f * 100).toFixed(1)}%"></i></div></div>`; }
+function edgeValue(id) {
+  if (pending) return ['Reading…', 'pending'];
+  switch (id) {
+    case 'net': return [sp(last('down')) + ' down', ''];
+    case 'cpu': return [pct(last('cpu')), ''];
+    case 'temp': return [deg(last('ctemp')), ''];
+    case 'gpu': return last('nv') == null ? [ev.nvPending ? 'NVIDIA waking' : 'NVIDIA asleep', 'unavail'] : [pct(last('nv')), ''];
+    case 'mem': return [last('mem').toFixed(1) + ' of 31.0 GB', ''];
+    case 'd1': return [pct(last('d1')) + ' busy', ''];
+    case 'd2': return !ev.d2Mounted ? ['Not mounted', 'unavail'] : ev.d2Pending || last('d2') == null ? ['Reading…', 'pending'] : [pct(last('d2')) + ' busy', ''];
+  }
+}
+
+/* ---------- the evidence: last minute, one series emphasised ---------- */
+function el(tag, attrs, text) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; }
+function pathOf(vals, x, y) { let d = '', on = false; vals.forEach((v, i) => { if (v == null) { on = false; return; } d += (on ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1); on = true; }); return d; }
+function runs(vals) { const r = []; let s = -1; vals.forEach((v, i) => { if (v == null && s < 0) s = i; if (v != null && s >= 0) { r.push([s, i - 1]); s = -1; } }); if (s >= 0) r.push([s, vals.length - 1]); return r; }
+let lastChartId = null;
+function drawChart(m, id, slide) {
+  const svg = $('#chart'); const W = svg.clientWidth || 380, H = 176;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.replaceChildren();
+  const L = 0, R = W - 92, T = 30, B = H - 22, y0 = m.yMin || 0;
+  const step = (R - L) / (N - 1);
+  const x = i => L + i * step, y = v => B - (Math.max(y0, Math.min(m.yMax, v)) - y0) / (m.yMax - y0) * (B - T);
+  const css = getComputedStyle(document.documentElement);
+  const ink = css.getPropertyValue('--ink'), acc = css.getPropertyValue('--accent'), mut = css.getPropertyValue('--muted'), ser = css.getPropertyValue('--series'), surf = css.getPropertyValue('--surface');
+  const defs = el('defs', {});
+  const g = el('linearGradient', { id: 'fade', x1: 0, y1: 0, x2: 0, y2: 1 });
+  g.append(el('stop', { offset: 0, 'stop-color': acc, 'stop-opacity': .28 }), el('stop', { offset: 1, 'stop-color': acc, 'stop-opacity': 0 }));
+  const cp = el('clipPath', { id: 'plotclip' }); cp.append(el('rect', { x: L, y: 0, width: R - L, height: H }));
+  defs.append(g, cp); svg.append(defs);
+  // grid quieter than the signal
+  const mid = y0 + (m.yMax - y0) / 2;
+  svg.append(el('path', { d: `M${L} ${y(mid)}H${R}`, stroke: ink, 'stroke-opacity': .07 }));
+  svg.append(el('path', { d: `M${L} ${B}H${R}`, stroke: ink, 'stroke-opacity': .22 }));
+  if (m.limit) svg.append(el('path', { d: `M${L} ${y(m.limit[0])}H${R}`, stroke: ink, 'stroke-opacity': .3, 'stroke-dasharray': '3 3' }));
+  else svg.append(el('path', { d: `M${L} ${T}H${R}`, stroke: ink, 'stroke-opacity': .07 }));
+  const lab = (xx, yy, t, a = {}) => el('text', { x: xx, y: yy, 'font-size': 11, fill: mut, 'paint-order': 'stroke', stroke: surf, 'stroke-width': 3, 'stroke-linejoin': 'round', ...a }, t);
+  svg.append(lab(L + 2, T + 12, m.limit ? m.limit[1] : (m.yFmt ? m.yFmt(m.yMax) : m.yMax)));
+  svg.append(lab(L + 2, y(mid) + 12, m.yFmt ? m.yFmt(mid) : (m.limit && m.limit[0] === 31 ? (mid).toFixed(1) + ' GB' : Math.round(mid) + (m.series[0].fmt(1).includes('°') ? ' °C' : ' %'))));
+  svg.append(lab(L, H - 5, `${Math.round((N - 1) * INTS[S.int])} s ago`));
+  svg.append(lab(R, H - 5, 'now', { 'text-anchor': 'end' }));
+  // series (slide group scrolls the history by one step on each reading)
+  const clip = el('g', { 'clip-path': 'url(#plotclip)' }); const sl = el('g', {}); clip.append(sl); svg.append(clip);
+  const ends = [];
+  m.series.slice().sort((a, b) => (a.emph ? 1 : 0) - (b.emph ? 1 : 0)).forEach(s => {
+    const vals = win(s.k);
+    if (s.gapLabel) runs(vals).forEach(([a, b]) => {
+      if (b - a < 4) return;
+      sl.append(el('rect', { x: x(a), y: T, width: x(b) - x(a) + 0.5, height: B - T, fill: ink, 'fill-opacity': .045 }));
+      if (b - a > 14) sl.append(el('text', { x: (x(a) + x(b)) / 2, y: (T + B) / 2 + 4, 'text-anchor': 'middle', 'font-size': 12, fill: mut }, s.gapLabel));
+    });
+    const d = pathOf(vals, x, y); if (!d) return;
+    if (s.emph) {
+      runs(vals.map(v => v == null ? 0 : null)).forEach(([a, b]) => { const seg = vals.slice(a, b + 1); const dd = pathOf(seg, i => x(i + a), y); sl.append(el('path', { d: dd + `V${B}H${x(a)}Z`, fill: 'url(#fade)' })); });
+      sl.append(el('path', { d, fill: 'none', stroke: acc, 'stroke-width': 2.75, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+    } else sl.append(el('path', { d, fill: 'none', stroke: ser, 'stroke-width': 1.6, 'stroke-linejoin': 'round' }));
+    const lv = vals[vals.length - 1];
+    if (lv != null) ends.push({ s, y: y(lv), v: lv });
+  });
+  // annotate the point that carries the finding
+  if (m.peak && m.peak[0] >= 0) {
+    const [pi, pv, t] = m.peak, px = x(pi), py = y(pv);
+    sl.append(el('path', { d: `M${px} ${py - 5}V${T - 10}`, stroke: ink, 'stroke-opacity': .4, 'stroke-dasharray': '2 3' }));
+    sl.append(el('circle', { cx: px, cy: py, r: 3.2, fill: surf, stroke: acc, 'stroke-width': 1.8 }));
+    const anchor = px < 70 ? 'start' : px > R - 70 ? 'end' : 'middle';
+    sl.append(el('text', { x: anchor === 'start' ? px - 2 : anchor === 'end' ? px + 2 : px, y: T - 15, 'text-anchor': anchor, 'font-size': 12, fill: ink, 'font-weight': 520 }, `${t}, ${ago(pi)}`));
+  }
+  // direct labels at the end, no legend
+  ends.sort((a, b) => a.y - b.y);
+  if (ends.length === 2 && ends[1].y - ends[0].y < 32) { const c = (ends[0].y + ends[1].y) / 2; ends[0].ly = c - 16; ends[1].ly = c + 16; }
+  ends.forEach(e => { e.ly = Math.max(T, Math.min(B - 14, e.ly ?? e.y)); });
+  if (ends.length === 2 && ends[1].ly - ends[0].ly < 32) { ends[0].ly = ends[1].ly - 32; if (ends[0].ly < T - 14) { ends[0].ly = T - 14; ends[1].ly = T + 18; } }
+  ends.forEach(e => {
+    const c = e.s.emph ? acc : mut;
+    if (e.s.emph) { svg.append(el('circle', { cx: R, cy: e.y, r: 8, fill: acc, 'fill-opacity': .16 })); svg.append(el('circle', { cx: R, cy: e.y, r: 4.2, fill: acc, stroke: surf, 'stroke-width': 1.5 })); }
+    else svg.append(el('circle', { cx: R, cy: e.y, r: 2.6, fill: ser }));
+    const t = el('text', { x: R + 10, y: e.ly - 1, 'font-size': 12, fill: c, 'font-weight': e.s.emph ? 600 : 470 }, e.s.label);
+    const v = el('text', { x: R + 10, y: e.ly + 13, 'font-size': 12, fill: e.s.emph ? ink : mut }, e.s.fmt(e.v));
+    svg.append(t, v);
+  });
+  $('#chartDesc').textContent = `${NAMES[id]}, last minute. ` + m.series.map(s => { const v = win(s.k).filter(z => z != null); return v.length ? `${s.label}: now ${s.fmt(last(s.k) ?? v[v.length - 1])}, highest ${s.fmt(Math.max(...v))}.` : `${s.label}: no reading.`; }).join(' ');
+  if (slide && !reduce.matches && lastChartId === id) sl.animate([{ transform: `translateX(${step}px)` }, { transform: 'none' }], { duration: Math.min(900, INTS[S.int] * 900), easing: 'linear' });
+  lastChartId = id;
+}
+
+/* ---------- spotlight rendering ---------- */
+function renderStage(slide) {
+  const id = S.sel, m = model(id);
+  $('#sName').textContent = NAMES[id];
+  $('#sSub').textContent = m.sub;
+  const n = $('#sVal'); n.textContent = pending ? 'Reading…' : m.n; n.classList.toggle('word', !!m.word || pending);
+  $('#sUnit').textContent = pending ? '' : m.u;
+  $('#sFinding').textContent = pending ? 'Waiting for the first reading.' : m.finding;
+  drawChart(m, id, slide);
+  $('#sFacts').innerHTML = m.facts;
+  const pin = $('#pin');
+  pin.textContent = S.pin === id ? `${short(id)} is in the overlay` : `Show ${short(id)} in overlay`;
+  pin.setAttribute('aria-pressed', S.pin === id && S.ovl ? 'true' : 'false');
+}
+const short = id => id === 'd1' ? 'system disk' : id === 'd2' ? 'SanDisk' : NAMES[id];
+function renderEdges(rebuild) {
+  const ul = $('#eList'), ids = metrics();
+  if (rebuild || ul.children.length !== ids.length) {
+    ul.replaceChildren(...ids.map(id => { const li = document.createElement('li'); li.innerHTML = `<button type="button" class="e-btn" data-id="${id}"><span class="e-n">${NAMES[id]}</span><span class="e-v"></span></button>`; return li; }));
+  }
+  ul.querySelectorAll('.e-btn').forEach(b => {
+    const id = b.dataset.id, [v, cls] = edgeValue(id), on = id === S.sel;
+    const ev2 = b.querySelector('.e-v'); ev2.textContent = v; ev2.className = 'e-v ' + cls;
+    b.setAttribute('aria-pressed', on); b.tabIndex = on ? 0 : -1;
+  });
+}
+function select(id, fromBtn) {
+  if (id === S.sel) return;
+  const from = fromBtn && fromBtn.querySelector('.e-v').getBoundingClientRect();
+  S.sel = id; save(); lastChartId = null;
+  renderStage(false); renderEdges();
+  if (from && !reduce.matches) {
+    // the picked value travels from its edge into the light
+    const big = $('#sBig'), to = big.getBoundingClientRect();
+    const s = Math.max(.2, from.height / to.height);
+    big.animate([{ transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${s})`, opacity: .4 }, { transform: 'none', opacity: 1 }], { duration: 340, easing: 'cubic-bezier(.22,1,.36,1)', transformOrigin: 'left top' });
+    big.style.transformOrigin = 'left top';
+    $('#chart').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: 'cubic-bezier(.4,0,.2,1)' });
+  }
+}
+$('#eList').addEventListener('click', e => { const b = e.target.closest('.e-btn'); if (b) select(b.dataset.id, b); });
+$('#eList').addEventListener('keydown', e => {
+  const btns = [...$('#eList').querySelectorAll('.e-btn')], i = btns.indexOf(document.activeElement); if (i < 0) return;
+  const mv = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 2, ArrowUp: -2, Home: -99, End: 99 }[e.key]; if (mv == null) return;
+  e.preventDefault(); const j = Math.max(0, Math.min(btns.length - 1, i + mv));
+  btns.forEach(b => b.tabIndex = -1); btns[j].tabIndex = 0; btns[j].focus();
+});
+$('#pin').addEventListener('click', () => { S.pin = S.sel; S.ovl = true; S.mini = S.mini; save(); applySettings(); renderStage(false); renderOverlay(); });
+
+/* ---------- settings view: own view, a way back, restore focus and scroll ---------- */
+let spotScroll = 0;
+function openSettings() {
+  spotScroll = $('#pScroll').scrollTop;
+  $('#viewSpot').hidden = true; $('#viewSet').hidden = false; $('#backLabel').textContent = 'Back to ' + NAMES[S.sel];
+  $('#pScroll').scrollTop = 0; $('#setTitle').focus();
+}
+function closeSettings() {
+  $('#viewSet').hidden = true; $('#viewSpot').hidden = false; lastChartId = null; renderStage(false);
+  $('#pScroll').scrollTop = spotScroll; $('#openSet').focus({ preventScroll: true });
+}
+$('#openSet').addEventListener('click', openSettings);
+$('#back').addEventListener('click', closeSettings);
+document.addEventListener('keydown', e => {
+  if (e.target.matches('input, select, textarea')) { if (e.key === 'Escape' && !$('#viewSet').hidden) { closeSettings(); } return; }
+  if (e.key === 'Escape') { if (!$('#viewSet').hidden) closeSettings(); else if ($('#panel').dataset.open === 'true' && $('#panel').contains(document.activeElement)) togglePanel(false); }
+  if ((e.key === 's' || e.key === 'S') && !e.metaKey && !e.ctrlKey && $('#panel').dataset.open === 'true' && $('#viewSet').hidden) { e.preventDefault(); openSettings(); }
+});
+function togglePanel(open) {
+  $('#panel').dataset.open = open; $('#widget').setAttribute('aria-expanded', open);
+  if (!open) $('#widget').focus(); else { lastChartId = null; renderStage(false); }
+}
+$('#widget').addEventListener('click', () => togglePanel($('#panel').dataset.open !== 'true'));
+
+const ctl = id => document.getElementById(id);
+function applySettings() {
+  document.documentElement.dataset.theme = S.theme;
+  document.querySelectorAll('[data-theme-set]').forEach(b => b.setAttribute('aria-pressed', b.dataset.themeSet === S.theme));
+  ['stats', 'temps', 'ind', 'ovl', 'mini'].forEach(k => { const c = document.querySelector(`[data-set="${k}"]`); c.checked = !!S[k]; });
+  ctl('o-op').value = S.op; ctl('o-op-out').textContent = S.op + ' %';
+  ctl('o-int').value = S.int; ctl('o-int-out').textContent = INTS[S.int] + ' s'; ctl('o-int').setAttribute('aria-valuetext', INTS[S.int] + ' seconds');
+  ctl('o-start').checked = !!S.start;
+  $('#scopeRefresh').textContent = 'every ' + INTS[S.int] + ' s';
+  document.querySelectorAll('.w-stat').forEach(w => w.hidden = !S.stats);
+  document.querySelectorAll('.w-t').forEach(w => w.hidden = !S.temps);
+  document.querySelectorAll('.w-meter').forEach(w => w.hidden = !S.ind);
+  const o = $('#ovl'); o.hidden = !S.ovl; o.style.setProperty('--op', S.op); $('.mini-demo .mini').style.setProperty('--op', S.op);
+  o.classList.toggle('is-mini', !!S.mini); $('#oFull').hidden = !!S.mini; $('#oMini').hidden = !S.mini;
+  if (S.ox != null) { o.style.left = S.ox + 'px'; o.style.top = S.oy + 'px'; }
+  if (!S.mini) o.style.width = S.ow + 'px';
+}
+document.querySelectorAll('[data-set]').forEach(c => c.addEventListener('input', () => {
+  const k = c.dataset.set; S[k] = c.type === 'checkbox' ? c.checked : +c.value; save(); applySettings(); renderWidget(); renderOverlay();
+  if (k === 'int') restartClock();
+}));
+document.querySelectorAll('[data-theme-set]').forEach(b => b.addEventListener('click', () => { S.theme = b.dataset.themeSet; save(); applySettings(); lastChartId = null; renderStage(false); renderOverlay(); }));
+
+/* start at sign-in: preview impact, progress, confirm, retry */
+let attempts = 0, installTimer = null;
+const box = $('#startBox');
+function startView(state, msg) {
+  box.hidden = state === 'idle';
+  if (state === 'ask') box.innerHTML = `<p>On Windows this copies SpeedMeter into Program Files and Windows asks you for permission. On Linux it adds a sign-in entry. Nothing changes until you confirm.</p><div class="row"><button type="button" class="ts-button" id="stGo">Install and turn on</button><button type="button" class="link" id="stCancel">Cancel</button></div>`;
+  if (state === 'busy') box.innerHTML = `<p>Copying SpeedMeter to Program Files…</p><progress max="100" value="0" id="stProg" aria-label="Install progress"></progress><div class="row"><button type="button" class="link" id="stCancel">Cancel</button></div>`;
+  if (state === 'fail') box.innerHTML = `<p class="err">Windows permission was declined (sample). Nothing was copied and sign-in is unchanged.</p><div class="row"><button type="button" class="ts-button" id="stGo">Retry install</button><button type="button" class="link" id="stCancel">Cancel</button></div>`;
+  if (state === 'done') box.innerHTML = `<p>${msg}</p>`;
+  const go = $('#stGo'), ca = $('#stCancel');
+  if (go) { go.addEventListener('click', install); go.focus(); }
+  if (ca) ca.addEventListener('click', () => { clearInterval(installTimer); S.start = false; save(); applySettings(); startView('idle'); ctl('o-start').focus(); });
+}
+function install() {
+  startView('busy'); let p = 0;
+  installTimer = setInterval(() => {
+    p += 8; const pr = $('#stProg'); if (pr) pr.value = p;
+    if (p >= 100) {
+      clearInterval(installTimer); attempts++;
+      if (attempts === 1) { startView('fail'); return; }
+      S.start = true; save(); applySettings(); startView('done', 'SpeedMeter now starts at sign-in. The copy is in Program Files.'); ctl('o-start').focus();
+    }
+  }, 90);
+}
+ctl('o-start').addEventListener('change', e => {
+  if (e.target.checked) { e.target.checked = false; startView('ask'); }
+  else { S.start = false; save(); applySettings(); startView('done', 'Removed from sign-in. The copy in Program Files stays until you uninstall.'); }
+});
+
+/* ---------- taskbar widget ---------- */
+function renderWidget() {
+  const [dn, du] = speed(last('down')), [un, uu] = speed(last('up'));
+  $('#wDown').textContent = pending ? '…' : dn + ' ' + du; $('#wUp').textContent = pending ? '…' : un + ' ' + uu;
+  const set = (k, a, b, f) => { const w = document.querySelector(`[data-w="${k}"]`); const v = w.querySelectorAll('.w-val'); v[0].textContent = a; if (v[1]) v[1].textContent = b; const i = w.querySelector('.w-meter'); i.classList.toggle('off', f == null); i.querySelector('i').style.setProperty('--v', ((f || 0) * 100).toFixed(0) + '%'); };
+  set('cpu', pct(last('cpu')), Math.round(last('ctemp')) + '°', last('cpu') / 100);
+  const nv = last('nv'); set('gpu', nv == null ? (ev.nvPending ? 'waking' : 'asleep') : pct(nv), nv == null ? '' : Math.round(last('ntemp')) + '°', nv == null ? null : nv / 100);
+  document.querySelector('[data-w="gpu"] .w-pc').classList.toggle('w-asleep', nv == null);
+  set('mem', last('mem').toFixed(1) + ' GB', null, last('mem') / 31);
+  set('disk', pct(last('d1')), null, last('d1') / 100);
+  $('#widget').setAttribute('aria-label', `SpeedMeter: down ${sp(last('down'))}, up ${sp(last('up'))}. ${$('#panel').dataset.open === 'true' ? 'Close' : 'Open'} details`);
+  ctl('h-stats').textContent = `CPU ${pct(last('cpu'))}, Memory ${last('mem').toFixed(1)} GB`;
+  ctl('h-temps').textContent = Math.round(last('ctemp')) + '°';
+  ctl('h-mini').textContent = `“${short(S.pin)} ${model(S.pin).mini}”`;
+}
+
+/* ---------- overlay & miniature ---------- */
+function trace(svg, k, w, h) {
+  svg.setAttribute('viewBox', `0 0 ${w} ${h}`); svg.replaceChildren();
+  const vals = win(k), nn = vals.filter(v => v != null); if (!nn.length) return;
+  const mx = Math.max(...nn) * 1.1 || 1, acc = getComputedStyle(document.documentElement).getPropertyValue('--accent');
+  const d = pathOf(vals, i => i * (w - 4) / (N - 1), v => h - 2 - v / mx * (h - 4));
+  svg.append(el('path', { d, fill: 'none', stroke: acc, 'stroke-width': 2, 'stroke-linejoin': 'round' }));
+  const lv = vals[N - 1]; if (lv != null) svg.append(el('circle', { cx: w - 4, cy: h - 2 - lv / mx * (h - 4), r: 2.6, fill: acc }));
+}
+const traceKey = id => ({ net: 'down', cpu: 'cpu', temp: 'ctemp', gpu: last('nv') == null ? 'intel' : 'nv', mem: 'mem', d1: 'd1', d2: 'd2' })[id];
+function renderOverlay() {
+  if (!metrics().includes(S.pin)) S.pin = 'net';
+  const id = S.pin, m = model(id);
+  $('#oName').textContent = NAMES[id]; $('#oVal').textContent = pending ? '…' : m.n; $('#oUnit').textContent = m.u;
+  $('#oVal').style.fontSize = m.word ? '24px' : '';
+  const ow = $('#oTrace').clientWidth || 240; trace($('#oTrace'), traceKey(id), ow, 46);
+  const rest = metrics().filter(x => x !== id).slice(0, 4);
+  $('#oRest').innerHTML = rest.map(r => `<li>${short(r)} <span class="num">${edgeValue(r)[0]}</span></li>`).join('');
+  const mv = short(id) === 'Network' ? sp(last('down')) : m.mini;
+  $('#omName').textContent = short(id); $('#omVal').textContent = mv; trace($('#omTr'), traceKey(id), 56, 20);
+  $('#mdName').textContent = short(id); $('#mdVal').textContent = mv; trace($('#mdTr'), traceKey(id), 56, 20);
+}
+$('#oFold').addEventListener('click', () => { S.mini = true; save(); applySettings(); renderOverlay(); $('#oUnfold').focus(); });
+$('#oUnfold').addEventListener('click', () => { S.mini = false; save(); applySettings(); renderOverlay(); $('#oFold').focus(); });
+$('#oClose').addEventListener('click', () => { S.ovl = false; save(); applySettings(); $('#widget').focus(); });
+// drag (pointer) and move (keys)
+const desk = $('#desk'), ovl = $('#ovl');
+function placeOverlay(x, y) {
+  const dw = desk.clientWidth, dh = desk.clientHeight - 48;
+  S.ox = Math.max(0, Math.min(dw - ovl.offsetWidth, x)); S.oy = Math.max(0, Math.min(dh - ovl.offsetHeight, y));
+  ovl.style.left = S.ox + 'px'; ovl.style.top = S.oy + 'px';
+}
+function dragFrom(handle) {
+  handle.addEventListener('pointerdown', e => {
+    if (e.target.closest('button') || matchMedia('(max-width: 900px)').matches) return;
+    const sx = e.clientX - ovl.offsetLeft, sy = e.clientY - ovl.offsetTop; handle.setPointerCapture(e.pointerId);
+    const mv = ev2 => placeOverlay(ev2.clientX - sx, ev2.clientY - sy);
+    handle.addEventListener('pointermove', mv);
+    handle.addEventListener('pointerup', () => { handle.removeEventListener('pointermove', mv); save(); }, { once: true });
+  });
+}
+dragFrom($('#oHead')); dragFrom($('#oMini'));
+$('#oMove').addEventListener('keydown', e => {
+  const d = e.shiftKey ? 32 : 8, k = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, -d], ArrowDown: [0, d] }[e.key]; if (!k) return;
+  e.preventDefault(); placeOverlay(ovl.offsetLeft + k[0], ovl.offsetTop + k[1]); save();
+});
+function resizeTo(w) { S.ow = Math.max(220, Math.min(420, w)); ovl.style.width = S.ow + 'px'; renderOverlay(); }
+$('#oGrip').addEventListener('pointerdown', e => {
+  const sx = e.clientX, sw = ovl.offsetWidth, g = e.currentTarget; g.setPointerCapture(e.pointerId);
+  const mv = ev2 => resizeTo(sw + ev2.clientX - sx);
+  g.addEventListener('pointermove', mv); g.addEventListener('pointerup', () => { g.removeEventListener('pointermove', mv); save(); }, { once: true });
+});
+$('#oGrip').addEventListener('keydown', e => { const d = { ArrowRight: 16, ArrowDown: 16, ArrowLeft: -16, ArrowUp: -16 }[e.key]; if (!d) return; e.preventDefault(); resizeTo(ovl.offsetWidth + d); save(); });
+
+/* ---------- sample events ---------- */
+function evBtn(id, on, label) { const b = ctl(id); b.setAttribute('aria-pressed', on); b.textContent = label; }
+ctl('evWake').addEventListener('click', () => { ev.nvAwake = !ev.nvAwake; ev.nvPending = ev.nvAwake ? tick + 2 : false; evBtn('evWake', ev.nvAwake, ev.nvAwake ? 'Let NVIDIA sleep' : 'Wake NVIDIA GPU'); refresh(false); });
+ctl('evMount').addEventListener('click', () => { ev.d2Mounted = !ev.d2Mounted; if (ev.d2Mounted) ev.d2Pending = tick + 1; evBtn('evMount', !ev.d2Mounted, ev.d2Mounted ? 'Unmount SanDisk' : 'Mount SanDisk'); refresh(false); });
+ctl('evPlug').addEventListener('click', () => {
+  ev.d2Plugged = !ev.d2Plugged; if (ev.d2Plugged) ev.d2Pending = tick + 1;
+  evBtn('evPlug', !ev.d2Plugged, ev.d2Plugged ? 'Unplug SanDisk' : 'Plug in SanDisk');
+  if (!ev.d2Plugged && S.sel === 'd2') {
+    // the spotlight moves to the nearest valid neighbour, focus follows if it was there
+    const hadFocus = document.activeElement && document.activeElement.dataset.id === 'd2';
+    S.sel = 'd1'; save(); lastChartId = null; renderEdges(true); renderStage(false);
+    if (hadFocus) document.querySelector('.e-btn[data-id="d1"]').focus();
+  }
+  renderEdges(true); refresh(false);
+});
+ctl('evPause').addEventListener('click', () => { ev.paused = !ev.paused; evBtn('evPause', ev.paused, ev.paused ? 'Resume readings' : 'Pause readings'); if (!ev.paused) lastReading = Date.now(); });
+
+/* ---------- the clock: one reading per interval ---------- */
+function scope() {
+  const age = (Date.now() - lastReading) / 1000, stale = ev.paused && age > Math.max(3, INTS[S.int] * 3);
+  const s = $('#scopeState');
+  s.textContent = pending ? 'Reading…' : stale ? `Stale, last reading ${Math.round(age)} s ago` : 'Sample data, live';
+  s.classList.toggle('stale', stale);
+  $('#viewSpot').classList.toggle('stale-all', stale);
+  const d = new Date(); $('#clock').textContent = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+}
+function refresh(slide) {
+  if ($('#panel').dataset.open === 'true' && !$('#viewSpot').hidden) { renderStage(slide); renderEdges(); }
+  renderWidget(); renderOverlay(); scope();
+}
+let timer = null;
+function restartClock() { clearInterval(timer); timer = setInterval(() => { if (!ev.paused) { step(); lastReading = Date.now(); refresh(true); } else scope(); }, INTS[S.int] * 1000); }
+
+applySettings(); renderEdges(true); refresh(false);
+setTimeout(() => { pending = false; refresh(false); restartClock(); }, 900);
+setInterval(scope, 1000);
+addEventListener('resize', () => { lastChartId = null; refresh(false); });
+})();
+</script>
+</body>
+</html>
