@@ -5,6 +5,7 @@
 // corner, so the miniature always unfolds into the screen.
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -295,6 +296,14 @@ public sealed class OverlayWindow : Window
         var screen = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point((int)(x * d), (int)(y * d)));
         var wa = screen.WorkingArea;
         return new Rect(wa.Left / d, wa.Top / d, wa.Width / d, wa.Height / d);
+    }
+
+    // Is the middle of the full view at x, y on some monitor?
+    bool OnAScreen(double x, double y)
+    {
+        double d = Dpi;
+        var p = new System.Drawing.Point((int)((x + _F.Width / 2) * d), (int)((y + _F.Height / 2) * d));
+        return System.Windows.Forms.Screen.AllScreens.Any(sc => sc.Bounds.Contains(p));
     }
 
     (double x0, double y0, double x1, double y1) Bounds(double x, double y)
@@ -595,7 +604,9 @@ public sealed class OverlayWindow : Window
     {
         var cfg = _app.Settings;
         Remeasure();
-        if (cfg.OverlayX >= 0 && cfg.OverlayY >= 0)
+        // Any monitor, including ones left of or above the main one; if that
+        // monitor is gone, back to the default corner.
+        if (double.IsFinite(cfg.OverlayX) && double.IsFinite(cfg.OverlayY) && OnAScreen(cfg.OverlayX, cfg.OverlayY))
         {
             Settle(cfg.OverlayX, cfg.OverlayY);
         }

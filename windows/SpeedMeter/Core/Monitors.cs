@@ -78,12 +78,46 @@ public sealed class NetMonitor
         if (n.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel or NetworkInterfaceType.Unknown)
             return false;
         string d = (n.Description + " " + n.Name).ToLowerInvariant();
+        // WAN Miniports are the plumbing under dial-up / PPPoE / VPN links;
+        // the PPP interface itself (counted) carries the same traffic.
+        if (n.NetworkInterfaceType != NetworkInterfaceType.Ppp && d.Contains("wan miniport"))
+            return false;
         foreach (var skip in new[] { "virtual", "hyper-v", "vpn", "tap-", "wintun", "wireguard", "loopback", "vethernet", "pseudo", "npcap", "bluetooth" })
         {
             if (d.Contains(skip))
                 return false;
         }
         return true;
+    }
+
+    // PPPoE (common for DSL and fibre): the PPP interface counts the internet
+    // traffic, and the Ethernet adapter under it counts the very same bytes
+    // again, wrapped in PPPoE frames. The PPP interface is the one that means
+    // "internet", so while one is up, Ethernet adapters with no IPv4 address of
+    // their own (a PPPoE carrier has none, or only a 169.254 fallback) are left
+    // out. An Ethernet adapter with a real address is a LAN in its own right
+    // and still counts.
+    static bool PppCarrier(NetworkInterface n)
+    {
+        if (n.NetworkInterfaceType is not (NetworkInterfaceType.Ethernet or NetworkInterfaceType.GigabitEthernet
+            or NetworkInterfaceType.FastEthernetT or NetworkInterfaceType.FastEthernetFx or NetworkInterfaceType.Ethernet3Megabit))
+            return false;
+        try
+        {
+            foreach (var a in n.GetIPProperties().UnicastAddresses)
+            {
+                if (a.Address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork)
+                    continue;
+                var b = a.Address.GetAddressBytes();
+                if (!(b[0] == 169 && b[1] == 254))
+                    return false;
+            }
+            return true;
+        }
+        catch (Exception)
+        {
+            return false; // can't tell: count it
+        }
     }
 
     public void Sample(Snapshot s)
@@ -95,9 +129,11 @@ public sealed class NetMonitor
         var seen = new HashSet<string>();
         try
         {
-            foreach (var n in NetworkInterface.GetAllNetworkInterfaces())
+            var counted = NetworkInterface.GetAllNetworkInterfaces().Where(Counted).ToList();
+            bool ppp = counted.Any(n => n.NetworkInterfaceType == NetworkInterfaceType.Ppp);
+            foreach (var n in counted)
             {
-                if (!Counted(n))
+                if (ppp && PppCarrier(n))
                     continue;
                 IPInterfaceStatistics st;
                 try { st = n.GetIPStatistics(); } catch (Exception) { continue; }
@@ -285,8 +321,8 @@ public sealed class SystemMonitor : IDisposable
                 _nextDiskScan = DateTime.MinValue; // the disk went away: rescan next time
             }
         }
-        // The system disk first, internal before USB, then in Windows' order.
-        s.Disks.Sort((a, b) => a.System != b.System ? (a.System ? -1 : 1) : a.Usb != b.Usb ? (a.Usb ? 1 : -1) : string.CompareOrdinal(a.Id, b.Id));
+        // The system disk first, internal before USB, then in Windows' order (disk 2 before disk 10).
+        s.Disks.Sort((a, b) => a.System != b.System ? (a.System ? -1 : 1) : a.Usb != b.Usb ? (a.Usb ? 1 : -1) : CompareDisks(a.Id, b.Id));
 
         if (_disks.Count > 0)
         {
@@ -311,13 +347,23 @@ public sealed class SystemMonitor : IDisposable
         }
     }
 
+    // Instances are "<disk number> <letters>": compare the numbers as numbers.
+    static int DiskNumber(string instance) =>
+        int.TryParse(instance.Split(' ', 2)[0], out int n) ? n : int.MaxValue;
+
+    static int CompareDisks(string a, string b)
+    {
+        int c = DiskNumber(a).CompareTo(DiskNumber(b));
+        return c != 0 ? c : string.CompareOrdinal(a, b);
+    }
+
     void ScanDisks()
     {
         string[] instances;
         try
         {
             instances = new PerformanceCounterCategory("PhysicalDisk").GetInstanceNames()
-                .Where(i => i != "_Total").OrderBy(i => i, StringComparer.Ordinal).ToArray();
+                .Where(i => i != "_Total").OrderBy(i => i, Comparer<string>.Create(CompareDisks)).ToArray();
         }
         catch (Exception)
         {

@@ -45,6 +45,11 @@ export class MenuView extends St.Widget {
         this.add_child(this._monitor);
         this.add_child(this._settings);
         this._settings.hide();
+        this.connect('destroy', () => {
+            if (this._syncLaterId)
+                global.compositor.get_laters().remove(this._syncLaterId);
+            this._syncLaterId = 0;
+        });
     }
 
     // ---------------- monitor page ----------------
@@ -371,8 +376,12 @@ export class MenuView extends St.Widget {
                 this.height = -1;
             },
         });
-        if (page === 'settings')
-            later(() => this.syncSettings());
+        if (page === 'settings') {
+            this._syncLaterId ||= later(() => {
+                this._syncLaterId = 0;
+                this.syncSettings();
+            });
+        }
     }
 
     // The chart and the two figures above it, for the chosen graph.
@@ -416,7 +425,13 @@ export class MenuView extends St.Widget {
         }
         case GraphKind.Temp:
             left = sys.CpuTemp === null ? ['–', ''] : [String(Math.round(sys.CpuTemp)), '°C CPU'];
-            right = sys.GpuTemp === null || main?.Asleep ? ['off', 'GPU'] : [String(Math.round(sys.GpuTemp)), '°C GPU'];
+            // "off" only for a GPU that is asleep; no GPU or no sensor is just no reading.
+            if (main?.Asleep)
+                right = ['off', 'GPU'];
+            else if (sys.GpuTemp === null)
+                right = ['–', 'GPU'];
+            else
+                right = [String(Math.round(sys.GpuTemp)), '°C GPU'];
             leftHeat = sys.CpuTemp;
             rightHeat = main?.Asleep ? null : sys.GpuTemp;
             this._trace.showLines(kind, [h.CpuTemp, h.GpuTemp], 30, 100, '100 °C', '30 °C', dur);

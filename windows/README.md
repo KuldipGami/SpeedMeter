@@ -17,7 +17,12 @@ file: nothing else to install.
   warns the first time. Click **More info → Run anyway**.
 - **Start at login:** menu → sliders icon → *Start when I sign in* (or the tray
   icon's menu). It uses a scheduled task, so there's no administrator prompt
-  at every sign-in.
+  at every sign-in, and it runs on battery too. Because that task starts
+  SpeedMeter with administrator rights, SpeedMeter first copies itself to
+  `C:\Program Files\SpeedMeter\SpeedMeter.exe` (unless it's already somewhere
+  in Program Files) and the task starts that copy: only an administrator can
+  change it. Running a newer SpeedMeter.exe updates that copy. Turning start
+  at login off removes the task; the copy stays (delete the folder if you like).
 
 ## Where things are
 
@@ -42,7 +47,9 @@ and the menu says so. NVIDIA GPU usage and temperature work either way.
 
 Settings and today's usage: `%APPDATA%\SpeedMeter\` (`settings.ini`,
 `usage.ini`; same keys as the Linux version). If anything goes wrong, details
-are written to `error.log` there.
+are written to `error.log` there (kept under 1 MB; the previous part moves to
+`error.old.log`). If that folder is a link to somewhere else, SpeedMeter
+doesn't write to it.
 
 ## Build
 

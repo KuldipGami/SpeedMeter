@@ -548,6 +548,9 @@ export class StatsOverlay extends St.Widget {
         this._loop.kick();
         this._endGrab();
         this._ext.saveOverlayScale(target);
+        // A quick second resize must not leave the first timeout running untracked.
+        if (this._settleId)
+            GLib.source_remove(this._settleId);
         this._settleId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 360, () => {
             this._settleId = 0;
             this._remeasure();

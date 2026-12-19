@@ -5,7 +5,7 @@ import GLib from 'gi://GLib';
 
 export const AppInfo = {
     Name: 'SpeedMeter',
-    Version: '2.0.0',
+    Version: '2.2.0',
 };
 
 // ~/.config/SpeedMeter - settings and today's usage
@@ -220,11 +220,31 @@ export function heatLevel(celsius) {
 // null means no reading (no sensor, or the GPU asleep).
 export const HistoryKeys = ['Down', 'Up', 'CpuTemp', 'GpuTemp', 'Cpu', 'Gpu', 'Ram', 'Disk'];
 
+const historyBlank = key => (key === 'Down' || key === 'Up' ? 0 : null);
+
 export class History {
     constructor(length = 61) {
         this.Length = length;
         for (const key of HistoryKeys)
-            this[key] = new Array(length).fill(key === 'Down' || key === 'Up' ? 0 : null);
+            this[key] = new Array(length).fill(historyBlank(key));
+    }
+
+    // Samples that cover a minute at this refresh interval (61 at 1 s). The
+    // chart needs at least 3: one hidden to slide in from, plus a line.
+    static lengthFor(intervalMs) {
+        return Math.max(3, Math.ceil(60000 / intervalMs) + 1);
+    }
+
+    // Changes the length, keeping the newest readings (padded with blanks at
+    // the old end when it grows).
+    resize(length) {
+        if (length === this.Length)
+            return;
+        for (const key of HistoryKeys) {
+            const kept = this[key].slice(-length);
+            this[key] = new Array(length - kept.length).fill(historyBlank(key)).concat(kept);
+        }
+        this.Length = length;
     }
 
     // values: {Down, Up, CpuTemp, GpuTemp, Cpu, Gpu, Ram, Disk}
@@ -335,6 +355,14 @@ function readTemp(file) {
     return v === null || v <= 0 ? null : v / 1000;
 }
 
+// Runtime power management: "suspended" (or "suspending") means the card is
+// powered down. No file (no runtime PM) counts as awake.
+function isAsleep(g) {
+    const status = readText(g.powerFile)?.trim();
+    g.Asleep = status !== undefined && status !== 'active';
+    return g.Asleep;
+}
+
 // GPUs whose load can be read cheaply: AMD and Intel from sysfs, NVIDIA
 // through nvidia-smi (only while the card is awake, so we never wake it).
 function findGpus() {
@@ -348,8 +376,8 @@ function findGpus() {
         if (vendor === '0x1002' && GLib.file_test(`${dev}/gpu_busy_percent`, GLib.FileTest.EXISTS)) {
             const hwmon = listDir(`${dev}/hwmon`)[0];
             gpus.push({
-                kind: 'amd', name: 'AMD GPU', busyFile: `${dev}/gpu_busy_percent`, Pct: 0,
-                tempFile: hwmon ? hwmonTemp(`${dev}/hwmon/${hwmon}`, ['edge']) : null, Temp: null,
+                kind: 'amd', name: 'AMD GPU', busyFile: `${dev}/gpu_busy_percent`, powerFile: `${dev}/power/runtime_status`,
+                Pct: 0, tempFile: hwmon ? hwmonTemp(`${dev}/hwmon/${hwmon}`, ['edge']) : null, Temp: null, Asleep: false,
             });
         } else if (vendor === '0x8086') {
             // Busy = time not spent in the RC6 power-saving state (i915 or xe driver).
@@ -369,12 +397,14 @@ function findGpus() {
             }
             gpus.push({
                 kind: 'nvidia', name: 'NVIDIA GPU', busId, powerFile: `${dev}/power/runtime_status`,
-                running: false, lastQuery: 0, Pct: 0, Temp: null, Asleep: false,
+                running: false, proc: null, timeoutId: 0, lastQuery: 0, Pct: 0, Temp: null, Asleep: false,
             });
         }
     }
     return gpus;
 }
+
+const NvidiaSmiTimeoutMs = 3000;
 
 export class SystemMonitor {
     constructor() {
@@ -402,6 +432,13 @@ export class SystemMonitor {
 
     destroy() {
         this._cancellable.cancel();
+        for (const g of this.Gpus) {
+            if (g.timeoutId)
+                GLib.source_remove(g.timeoutId);
+            g.timeoutId = 0;
+            g.proc?.force_exit();
+            g.proc = null;
+        }
     }
 
     sample() {
@@ -443,11 +480,10 @@ export class SystemMonitor {
         this.RamPct = clampPct(100 * this.RamUsed / total);
     }
 
-    // Real disks have a "device" link in /sys/block; loop and device-mapper don't.
     _isPhysicalDisk(name) {
         let p = this._physicalDisk.get(name);
         if (p === undefined) {
-            p = GLib.file_test(`/sys/block/${name}/device`, GLib.FileTest.EXISTS);
+            p = isPhysicalDisk(name);
             this._physicalDisk.set(name, p);
         }
         return p;
@@ -460,22 +496,29 @@ export class SystemMonitor {
         const now = GLib.get_monotonic_time() / 1000;
         const dt = now - this._diskTime;
         this._diskTime = now;
-        if (now - this._diskSpaceTime > 5000) {
+
+        // "major minor name reads merged sectors-read ms writes merged sectors-written ms in-flight io-ticks ..."
+        const rows = [];
+        for (const line of text.split('\n')) {
+            const f = line.trim().split(/\s+/);
+            if (f.length < 13 || !this._isPhysicalDisk(f[2]))
+                continue;
+            if (Number(readText(`/sys/block/${f[2]}/size`)) === 0)
+                continue; // an empty card reader slot
+            rows.push(f);
+        }
+        // Free space every 5 s, or at once when a drive is plugged in.
+        const ids = rows.map(f => f[2]);
+        if (now - this._diskSpaceTime > 5000 || ids.some(id => !this._disks.has(id))) {
             this._diskSpaceTime = now;
-            this._diskSpace = diskSpaceByDisk();
+            this._diskSpace = diskSpaceByDisk(ids);
         }
 
         let busiest = 0;
         const disks = [];
         const seen = new Set();
-        for (const line of text.split('\n')) {
-            // "major minor name reads merged sectors-read ms writes merged sectors-written ms in-flight io-ticks ..."
-            const f = line.trim().split(/\s+/);
-            if (f.length < 13 || !this._isPhysicalDisk(f[2]))
-                continue;
+        for (const f of rows) {
             const id = f[2];
-            if (Number(readText(`/sys/block/${id}/size`)) === 0)
-                continue; // an empty card reader slot
             seen.add(id);
             const cur = [Number(f[12]), Number(f[5]), Number(f[9])];
             const prev = this._disks.get(id);
@@ -517,6 +560,13 @@ export class SystemMonitor {
 
     _sampleGpu(g) {
         if (g.kind === 'amd') {
+            // Reading the load or the sensor of a runtime-suspended card can wake
+            // it (dGPU on hybrid laptops, older kernels), so leave a sleeping one be.
+            if (isAsleep(g)) {
+                g.Pct = 0;
+                g.Temp = null;
+                return;
+            }
             g.Pct = clampPct(readNumber(g.busyFile) ?? 0);
             g.Temp = readTemp(g.tempFile);
         } else if (g.kind === 'intel') {
@@ -539,9 +589,7 @@ export class SystemMonitor {
     // nvidia-smi is too slow to call every tick, so it runs in the background
     // at most every 2 s; a sleeping card (hybrid laptops) is left asleep.
     _sampleNvidia(g) {
-        const status = readText(g.powerFile)?.trim();
-        g.Asleep = status !== undefined && status !== 'active';
-        if (g.Asleep) {
+        if (isAsleep(g)) {
             g.Pct = 0;
             g.Temp = null;
             return;
@@ -555,7 +603,24 @@ export class SystemMonitor {
             const proc = Gio.Subprocess.new(
                 ['nvidia-smi', `--id=${g.busId}`, '--query-gpu=utilization.gpu,temperature.gpu,name', '--format=csv,noheader,nounits'],
                 Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
+            g.proc = proc;
+            // A hung nvidia-smi would otherwise keep g.running set forever.
+            g.timeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, NvidiaSmiTimeoutMs, () => {
+                g.timeoutId = 0;
+                g.proc = null;
+                g.running = false;
+                proc.force_exit();
+                return GLib.SOURCE_REMOVE;
+            });
             proc.communicate_utf8_async(null, this._cancellable, (p, res) => {
+                // Killed by the timeout: a newer query may be running by now.
+                if (g.proc !== proc)
+                    return;
+                g.proc = null;
+                if (g.timeoutId) {
+                    GLib.source_remove(g.timeoutId);
+                    g.timeoutId = 0;
+                }
                 g.running = false;
                 try {
                     const [, out] = p.communicate_utf8_finish(res);
@@ -605,35 +670,88 @@ function diskInfo(id) {
     return {Name: name, Usb: usb};
 }
 
+// Real disks have a "device" link in /sys/block; loop, zram and device-mapper
+// don't. eMMC boot / RPMB areas and optical drives have one but aren't
+// storage anyone picks.
+export function isPhysicalDisk(name) {
+    if (/boot\d+$|rpmb$/.test(name) || /^sr\d/.test(name))
+        return false;
+    return GLib.file_test(`/sys/block/${name}/device`, GLib.FileTest.EXISTS);
+}
+
+// Kernel name of a mount source: "/dev/mapper/vgubuntu-root" -> "dm-1",
+// "/dev/nvme0n1p2" -> "nvme0n1p2". null if it isn't a block device.
+function blockName(source) {
+    let path = source;
+    for (let i = 0; i < 8; i++) { // udev links ("/dev/mapper/x -> ../dm-1"), at most a few deep
+        let target;
+        try {
+            target = GLib.file_read_link(path);
+        } catch {
+            break; // not a link
+        }
+        path = GLib.canonicalize_filename(target, GLib.path_get_dirname(path));
+    }
+    const name = GLib.path_get_basename(path);
+    if (GLib.file_test(`/sys/class/block/${name}`, GLib.FileTest.EXISTS))
+        return name;
+    // /dev/mapper/<x> as a plain device node: find the dm device by its name.
+    if (source.startsWith('/dev/mapper/')) {
+        const want = source.slice(12);
+        return listDir('/sys/block').find(d => d.startsWith('dm-') && readText(`/sys/block/${d}/dm/name`)?.trim() === want) ?? null;
+    }
+    return null;
+}
+
+// The partitions or whole disks a block device sits on: itself, or for
+// device-mapper (LVM, LUKS, both stacked) the devices under it, recursively.
+export function baseDevices(name, depth = 0) {
+    const slaves = listDir(`/sys/class/block/${name}/slaves`);
+    if (slaves.length === 0 || depth >= 8)
+        return [name];
+    return [...new Set(slaves.flatMap(s => baseDevices(s, depth + 1)))];
+}
+
 // Free / total space of each disk's mounted filesystems, and whether it holds /.
-function diskSpaceByDisk() {
+// disks: the disk ids the sampler shows (others, like loop devices, are skipped).
+function diskSpaceByDisk(disks) {
     const byDisk = new Map();
     const text = readText('/proc/mounts');
-    if (!text)
+    if (!text || disks.length === 0)
         return byDisk;
-    const disks = listDir('/sys/block');
+    // "nvme0n1p2" belongs to the disk that lists it under /sys/block/<disk>/
+    const diskOf = dev => disks.find(d => dev === d || GLib.file_test(`/sys/block/${d}/${dev}`, GLib.FileTest.EXISTS));
     const seenMounts = new Set();
     for (const line of text.split('\n')) {
         const [source, rawMount] = line.split(' ');
         if (!source?.startsWith('/dev/') || !rawMount)
             continue;
-        const part = source.slice(5);
-        // "/dev/nvme0n1p2" belongs to the disk that lists it under /sys/block/<disk>/
-        const disk = disks.find(d => part === d || (part.startsWith(d) && GLib.file_test(`/sys/block/${d}/${part}`, GLib.FileTest.EXISTS)));
-        if (!disk)
+        if (/^\/dev\/(loop|ram|zram)\d/.test(source))
+            continue; // snap squashfs and the like: never one of our disks
+        const name = blockName(source);
+        if (!name)
+            continue;
+        const owners = [...new Set(baseDevices(name).map(diskOf).filter(Boolean))];
+        if (owners.length === 0)
             continue;
         const mount = rawMount.replace(/\\([0-7]{3})/g, (m, o) => String.fromCharCode(parseInt(o, 8)));
-        if (seenMounts.has(`${disk}:${part}`))
-            continue; // the same partition mounted twice
-        seenMounts.add(`${disk}:${part}`);
-        const space = diskSpace(mount);
-        if (!space)
-            continue;
-        const entry = byDisk.get(disk) ?? {Free: 0, Total: 0, System: false};
-        entry.Free += space.Free;
-        entry.Total += space.Total;
-        entry.System ||= mount === '/';
-        byDisk.set(disk, entry);
+        let space;
+        for (const disk of owners) {
+            // The same filesystem mounted twice (bind mounts, btrfs subvolumes) counts once.
+            const key = `${disk}:${name}`;
+            if (!seenMounts.has(key)) {
+                seenMounts.add(key);
+                space ??= diskSpace(mount);
+                if (space) {
+                    const entry = byDisk.get(disk) ?? {Free: 0, Total: 0, System: false};
+                    entry.Free += space.Free;
+                    entry.Total += space.Total;
+                    byDisk.set(disk, entry);
+                }
+            }
+            if (mount === '/' && byDisk.has(disk))
+                byDisk.get(disk).System = true;
+        }
     }
     return byDisk;
 }

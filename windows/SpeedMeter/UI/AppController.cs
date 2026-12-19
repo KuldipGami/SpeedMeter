@@ -27,47 +27,61 @@ public sealed class AppController : IDisposable
     OverlayWindow? _overlay;
     readonly Forms.NotifyIcon _tray;
     readonly DispatcherTimer _saveTimer, _opacitySave;
+    DispatcherTimer? _trayRetry;
 
     public AppController(Application app)
     {
         _app = app;
-        AutostartEnabled = Autostart.Enabled;
-
-        _strip = new TaskbarStrip(this);
-        _strip.ApplyTheme();
-        _strip.Clicked += ToggleMenu;
-        _menu = new MenuWindow(this);
-        _menu.ApplyTheme();
-
-        _tray = new Forms.NotifyIcon { Text = "SpeedMeter", Visible = true, Icon = LoadIcon() };
-        _tray.MouseUp += (_, e) =>
+        try
         {
-            if (e.Button == Forms.MouseButtons.Left)
-                ToggleMenu();
-        };
-        BuildTrayMenu();
+            AutostartEnabled = Autostart.Refresh();
+            Native.AllowTaskbarCreated();
 
-        _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
-        _saveTimer.Tick += (_, _) => Usage.Save();
-        _saveTimer.Start();
-        _opacitySave = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
-        _opacitySave.Tick += (_, _) =>
+            // Windows first: if Windows can't give us one yet (right after
+            // sign-in), this fails before there's a tray icon or anything else
+            // to clean up, and Program tries again.
+            _strip = new TaskbarStrip(this);
+            _strip.ApplyTheme();
+            _strip.Clicked += ToggleMenu;
+            _strip.ShellRestarted += OnShellRestarted;
+            _menu = new MenuWindow(this);
+            _menu.ApplyTheme();
+            _strip.Show();
+            _strip.Update(Latest, false);
+            _strip.Place();
+            SyncOverlay();
+
+            _tray = new Forms.NotifyIcon { Text = "SpeedMeter", Visible = true, Icon = LoadIcon() };
+            _tray.MouseUp += (_, e) =>
+            {
+                if (e.Button == Forms.MouseButtons.Left)
+                    ToggleMenu();
+            };
+            BuildTrayMenu();
+
+            _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+            _saveTimer.Tick += (_, _) => Usage.Save();
+            _saveTimer.Start();
+            _opacitySave = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+            _opacitySave.Tick += (_, _) =>
+            {
+                _opacitySave.Stop();
+                Settings.Save();
+            };
+
+            SystemEvents.UserPreferenceChanged += OnPreferenceChanged;
+            SystemEvents.SessionEnding += OnSessionEnding;
+            SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
+
+            _sampler = new Sampler(Settings.IntervalMs);
+            _sampler.Sampled += s => _app.Dispatcher.BeginInvoke(DispatcherPriority.Normal, () => OnSample(s));
+        }
+        catch (Exception)
         {
-            _opacitySave.Stop();
-            Settings.Save();
-        };
-
-        SystemEvents.UserPreferenceChanged += OnPreferenceChanged;
-        SystemEvents.SessionEnding += (_, _) => SaveAll();
-        SystemEvents.DisplaySettingsChanged += (_, _) => _app.Dispatcher.BeginInvoke(() => _strip.Place());
-
-        _strip.Show();
-        _strip.Update(Latest, false);
-        _strip.Place();
-        SyncOverlay();
-
-        _sampler = new Sampler(Settings.IntervalMs);
-        _sampler.Sampled += s => _app.Dispatcher.BeginInvoke(DispatcherPriority.Normal, () => OnSample(s));
+            // Leave nothing behind (a second tray icon, a frozen strip) for the next try.
+            TearDown();
+            throw;
+        }
 
         // --show-menu: open the menu shortly after start (for screenshots and testing).
         var args = Environment.GetCommandLineArgs();
@@ -83,6 +97,54 @@ public sealed class AppController : IDisposable
             };
             t.Start();
         }
+    }
+
+    // Takes down whatever exists; also used halfway through a failed start,
+    // so every field may still be null here.
+    void TearDown()
+    {
+        void Try(Action a)
+        {
+            try { a(); } catch (Exception) { }
+        }
+        Try(() => SystemEvents.UserPreferenceChanged -= OnPreferenceChanged);
+        Try(() => SystemEvents.SessionEnding -= OnSessionEnding);
+        Try(() => SystemEvents.DisplaySettingsChanged -= OnDisplayChanged);
+        Try(() => _saveTimer?.Stop());
+        Try(() => _opacitySave?.Stop());
+        Try(() => _trayRetry?.Stop());
+        Try(() => _sampler?.Dispose());
+        if (_tray != null)
+        {
+            Try(() => _tray.Visible = false);
+            Try(() => _tray.Dispose());
+        }
+        if (_strip != null)
+        {
+            Try(() => _strip.StopTimer());
+            Try(() => _strip.Close());
+        }
+        Try(() => _menu?.Close());
+        Try(() => _overlay?.Close());
+    }
+
+    void OnSessionEnding(object? sender, SessionEndingEventArgs e) => SaveAll();
+
+    void OnDisplayChanged(object? sender, EventArgs e) => _app.Dispatcher.BeginInvoke(() => _strip.Place());
+
+    // Explorer restarted: put the tray icon back. Give the new taskbar a
+    // moment to set up its notification area first.
+    void OnShellRestarted()
+    {
+        _trayRetry?.Stop();
+        _trayRetry = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        _trayRetry.Tick += (_, _) =>
+        {
+            _trayRetry.Stop();
+            _tray.Visible = false;
+            _tray.Visible = true;
+        };
+        _trayRetry.Start();
     }
 
     static System.Drawing.Icon LoadIcon()
@@ -106,7 +168,11 @@ public sealed class AppController : IDisposable
         var overlay = new Forms.ToolStripMenuItem("Floating overlay") { CheckOnClick = true };
         overlay.Click += (_, _) => SetOption(s => s.ShowOverlay = overlay.Checked);
         m.Items.Add(overlay);
-        var start = new Forms.ToolStripMenuItem("Start when I sign in") { CheckOnClick = true };
+        var start = new Forms.ToolStripMenuItem("Start when I sign in")
+        {
+            CheckOnClick = true,
+            ToolTipText = "Installs SpeedMeter in Program Files and starts it from there",
+        };
         start.Click += (_, _) => SetAutostart(start.Checked);
         m.Items.Add(start);
         m.Items.Add(new Forms.ToolStripSeparator());
@@ -291,11 +357,7 @@ public sealed class AppController : IDisposable
 
     public void Dispose()
     {
-        SystemEvents.UserPreferenceChanged -= OnPreferenceChanged;
-        _saveTimer.Stop();
-        _sampler.Dispose();
-        _tray.Visible = false;
-        _tray.Dispose();
+        TearDown();
         SaveAll();
     }
 }

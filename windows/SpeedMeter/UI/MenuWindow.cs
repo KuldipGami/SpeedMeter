@@ -24,6 +24,7 @@ public sealed class MenuWindow : Window
     readonly AppController _app;
     readonly Border _card;
     readonly Grid _pages;
+    readonly ScrollViewer _scroll;
     readonly StackPanel _monitor, _settings;
     readonly ScaleTransform _scale = new(1, 1);
     readonly TranslateTransform _rise = new();
@@ -81,13 +82,24 @@ public sealed class MenuWindow : Window
         _pages = new Grid { ClipToBounds = true, VerticalAlignment = VerticalAlignment.Bottom };
         _pages.Children.Add(_monitor);
         _pages.Children.Add(_settings);
+        // On a short screen the card stops at the top of the work area and
+        // its pages scroll.
+        _scroll = new ScrollViewer
+        {
+            Content = _pages,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Focusable = false,
+            PanningMode = PanningMode.VerticalOnly,
+            Template = ThinScrollTemplate(),
+        };
 
         _card = new Border
         {
             Width = CardWidth,
             CornerRadius = new CornerRadius(14),
             BorderThickness = new Thickness(1),
-            Child = _pages,
+            Child = _scroll,
             VerticalAlignment = VerticalAlignment.Bottom,
             HorizontalAlignment = HorizontalAlignment.Center,
             RenderTransform = new TransformGroup { Children = { _scale, _rise } },
@@ -107,7 +119,8 @@ public sealed class MenuWindow : Window
             }
         };
         SourceInitialized += (_, _) => Native.MakeToolWindow(this, noActivate: false);
-        // If the card outgrows the window, grow upward (the bottom stays on the strip).
+        // If the card outgrows the window, grow upward (the bottom stays on the
+        // strip); the card's MaxHeight keeps it below the top of the work area.
         _card.SizeChanged += (_, _) =>
         {
             double need = _card.ActualHeight + Shadow * 2 + 4;
@@ -120,6 +133,67 @@ public sealed class MenuWindow : Window
     }
 
     // ---------------- building blocks ----------------
+
+    // A ScrollViewer whose bar is a thin rounded thumb laid over the content's
+    // right edge (it takes no width, so the pages keep their layout).
+    sealed class ThinTrack : System.Windows.Controls.Primitives.Track
+    {
+        static ControlTemplate? _thumb;
+
+        public ThinTrack()
+        {
+            IsDirectionReversed = true;
+            Thumb = new System.Windows.Controls.Primitives.Thumb { Template = _thumb ??= ThumbTemplate() };
+        }
+
+        static ControlTemplate ThumbTemplate()
+        {
+            var face = new FrameworkElementFactory(typeof(Border));
+            face.SetValue(Border.CornerRadiusProperty, new CornerRadius(2.5));
+            face.SetResourceReference(Border.BackgroundProperty, "T3");
+            face.SetValue(OpacityProperty, 0.45);
+            face.Name = "face";
+            var t = new ControlTemplate(typeof(System.Windows.Controls.Primitives.Thumb)) { VisualTree = face };
+            foreach (var p in new[] { IsMouseOverProperty, System.Windows.Controls.Primitives.Thumb.IsDraggingProperty })
+            {
+                var lit = new Trigger { Property = p, Value = true };
+                lit.Setters.Add(new Setter(OpacityProperty, 0.8, "face"));
+                t.Triggers.Add(lit);
+            }
+            return t;
+        }
+    }
+
+    static ControlTemplate ThinScrollTemplate()
+    {
+        var track = new FrameworkElementFactory(typeof(ThinTrack), "PART_Track");
+        var barTemplate = new ControlTemplate(typeof(System.Windows.Controls.Primitives.ScrollBar)) { VisualTree = track };
+
+        var bar = new FrameworkElementFactory(typeof(System.Windows.Controls.Primitives.ScrollBar), "PART_VerticalScrollBar");
+        bar.SetValue(System.Windows.Controls.Primitives.ScrollBar.OrientationProperty, Orientation.Vertical);
+        bar.SetValue(WidthProperty, 5.0);
+        bar.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Right);
+        bar.SetValue(MarginProperty, new Thickness(0, 8, 3, 8));
+        bar.SetValue(CursorProperty, Cursors.Arrow);
+        bar.SetValue(Control.TemplateProperty, barTemplate);
+        bar.SetValue(System.Windows.Controls.Primitives.RangeBase.MinimumProperty, 0.0);
+        bar.SetValue(System.Windows.Controls.Primitives.RangeBase.MaximumProperty, new TemplateBindingExtension(ScrollViewer.ScrollableHeightProperty));
+        bar.SetValue(System.Windows.Controls.Primitives.ScrollBar.ViewportSizeProperty, new TemplateBindingExtension(ScrollViewer.ViewportHeightProperty));
+        bar.SetValue(VisibilityProperty, new TemplateBindingExtension(ScrollViewer.ComputedVerticalScrollBarVisibilityProperty));
+        bar.SetBinding(System.Windows.Controls.Primitives.RangeBase.ValueProperty, new System.Windows.Data.Binding(nameof(ScrollViewer.VerticalOffset))
+        {
+            RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent,
+            Mode = System.Windows.Data.BindingMode.OneWay,
+        });
+
+        var presenter = new FrameworkElementFactory(typeof(ScrollContentPresenter), "PART_ScrollContentPresenter");
+        presenter.SetValue(ScrollContentPresenter.CanContentScrollProperty, new TemplateBindingExtension(ScrollViewer.CanContentScrollProperty));
+
+        var root = new FrameworkElementFactory(typeof(Grid));
+        root.AppendChild(presenter);
+        root.AppendChild(bar);
+        return new ControlTemplate(typeof(ScrollViewer)) { VisualTree = root };
+    }
 
     static StackPanel H(params UIElement[] children)
     {
@@ -379,6 +453,10 @@ public sealed class MenuWindow : Window
 
         page.Children.Add(Group("Windows"));
         SwitchRow("Autostart", "Start when I sign in", 0, on => _app.SetAutostart(on));
+        var autostartNote = Ui.Text("Installs SpeedMeter in Program Files and starts it from there, so only an administrator can change what runs with admin rights.", 11, "T3");
+        autostartNote.TextWrapping = TextWrapping.Wrap;
+        autostartNote.Margin = new Thickness(0, -6, 48, 4);
+        page.Children.Add(autostartNote);
         var quit = Ui.Text("Quit SpeedMeter", 13, "T2");
         var quitBtn = IconButton(quit, () => _app.Quit());
         quitBtn.Width = double.NaN;
@@ -483,6 +561,7 @@ public sealed class MenuWindow : Window
         double dir = page == "settings" ? 1 : -1;
         double from = _pages.ActualHeight;
         _page = page;
+        _scroll.ScrollToTop();
 
         incoming.Visibility = Visibility.Visible;
         incoming.Measure(new Size(CardWidth - 2, double.PositiveInfinity));
@@ -540,9 +619,14 @@ public sealed class MenuWindow : Window
         _settings.Visibility = Visibility.Collapsed;
         double cardMax = Math.Max(_monitor.DesiredSize.Height, _settings.DesiredSize.Height) + 2;
         var work = SystemParameters.WorkArea;
+        // The card never reaches above the work area (8 px short of it); a
+        // taller page scrolls instead.
+        double room = Math.Max(120, anchor.Top - 16 - work.Top);
+        _card.MaxHeight = room;
+        _scroll.ScrollToTop();
         // Room to spare (wrapping notes, a second GPU): the empty part lets clicks through.
         _anchorTop = anchor.Top;
-        Height = Math.Min(cardMax + 120, Math.Max(cardMax, anchor.Top - 8 + Shadow - work.Top)) + Shadow * 2;
+        Height = Math.Min(cardMax + 120, room) + Shadow * 2;
         double cx = anchor.Left + anchor.Width / 2;
         double left = Math.Clamp(cx - Width / 2, work.Left - Shadow + 8, work.Right - Width + Shadow - 8);
         Left = left;

@@ -26,8 +26,11 @@ public sealed class TaskbarStrip : Window
     readonly Dictionary<string, Cell> _cells = new();
     readonly DispatcherTimer _timer;
     bool _menuOpen, _hover;
+    IntPtr _shell;
 
     public event Action? Clicked;
+    // Explorer restarted (its taskbar window was replaced): tray icons are gone.
+    public event Action? ShellRestarted;
 
     public TaskbarStrip(AppController app)
     {
@@ -118,9 +121,28 @@ public sealed class TaskbarStrip : Window
 
         // Keep our place on the taskbar: it moves, resizes and raises itself.
         _timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(800) };
-        _timer.Tick += (_, _) => Place();
+        _timer.Tick += (_, _) =>
+        {
+            WatchShell();
+            Place();
+        };
         _timer.Start();
         Closed += (_, _) => _timer.Stop();
+    }
+
+    public void StopTimer() => _timer.Stop();
+
+    // We run elevated, so Explorer's "TaskbarCreated" message may not reach
+    // us after it restarts; a new taskbar window tells us the same thing.
+    void WatchShell()
+    {
+        var h = Native.ShellTray();
+        if (h == IntPtr.Zero)
+            return;
+        bool restarted = _shell != IntPtr.Zero && h != _shell;
+        _shell = h;
+        if (restarted)
+            ShellRestarted?.Invoke();
     }
 
     public bool MenuOpen

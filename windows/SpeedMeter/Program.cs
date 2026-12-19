@@ -42,11 +42,23 @@ public static class Program
                 // Start fresh once, as a new process.
                 Log(e);
                 var args = Environment.GetCommandLineArgs().Skip(1).ToList();
+                // (The failed AppController has already taken its windows,
+                // tray icon and timers down, so nothing is left behind here.)
                 if (!args.Contains("--relaunched") && Environment.ProcessPath is string exe)
                 {
                     single.ReleaseMutex();
                     single.Dispose();
-                    Process.Start(new ProcessStartInfo(exe, string.Join(' ', args.Append("--relaunched"))) { UseShellExecute = false });
+                    var psi = new ProcessStartInfo(exe) { UseShellExecute = false };
+                    foreach (var a in args.Append("--relaunched"))
+                        psi.ArgumentList.Add(a);
+                    try
+                    {
+                        Process.Start(psi);
+                    }
+                    catch (Exception e2)
+                    {
+                        Log(e2);
+                    }
                 }
                 app.Shutdown();
             }
@@ -68,15 +80,23 @@ public static class Program
         GC.KeepAlive(single);
     }
 
-    // %APPDATA%\SpeedMeter\error.log, for when something goes wrong.
+    // %APPDATA%\SpeedMeter\error.log, for when something goes wrong. Kept
+    // under 1 MB: a full log moves to error.old.log and a new one starts.
     static void Log(Exception? e)
     {
         if (e == null)
             return;
         try
         {
-            Directory.CreateDirectory(Core.Ini.DataDir);
-            File.AppendAllText(Path.Combine(Core.Ini.DataDir, "error.log"), $"{DateTime.Now:u} {e}\n\n");
+            if (!Core.Ini.DataDirSafe())
+                return;
+            string path = Path.Combine(Core.Ini.DataDir, "error.log");
+            var info = new FileInfo(path);
+            if (info.Exists && (info.Attributes & FileAttributes.ReparsePoint) != 0)
+                return;
+            if (info.Exists && info.Length > 1024 * 1024)
+                File.Move(path, Path.Combine(Core.Ini.DataDir, "error.old.log"), true);
+            File.AppendAllText(path, $"{DateTime.Now:u} {e}\n\n");
         }
         catch (Exception)
         {

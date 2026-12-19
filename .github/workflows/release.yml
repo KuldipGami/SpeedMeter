@@ -1,5 +1,9 @@
-# Push a tag like v2.1.0 and GitHub builds SpeedMeter.exe (on Windows) and the
+# Push a tag like v2.2.0 and GitHub builds SpeedMeter.exe (on Windows) and the
 # Linux installer, then publishes them as a release people can download.
+#
+# Or run it by hand (Actions → Release → Run workflow) with a tag: if the tag
+# exists, that tag is built; if not, the commit the run is for is built and the
+# release creates the tag on it. A tag with a "-" (v2.2.0-rc1) is a pre-release.
 name: Release
 
 on:
@@ -8,17 +12,48 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag to release, e.g. v2.1.0"
+        description: "Tag to release, e.g. v2.2.0 (created on this branch's commit if it doesn't exist yet)"
         required: true
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  # What to build: the tag if it exists, otherwise this run's commit.
+  resolve:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.ref.outputs.tag }}
+      ref: ${{ steps.ref.outputs.ref }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - id: ref
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9A-Za-z._-]+$ ]]; then
+            echo "::error::The tag must look like v2.2.0 or v2.2.0-rc1"
+            exit 1
+          fi
+          if [ -n "$(git ls-remote --tags origin "refs/tags/$TAG")" ]; then
+            ref="refs/tags/$TAG"
+          else
+            echo "Tag $TAG doesn't exist yet: building $SHA; the release will create the tag there."
+            ref="$SHA"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
   windows:
+    needs: resolve
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.ref }}
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "8.0.x"
@@ -30,9 +65,12 @@ jobs:
           path: windows/publish/SpeedMeter.exe
 
   linux:
+    needs: resolve
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.ref }}
       - name: Build the installer and extension zip
         run: bash Linux/build.sh
       - uses: actions/upload-artifact@v4
@@ -43,10 +81,14 @@ jobs:
             Linux/dist/speedmeter@kuldip.shell-extension.zip
 
   release:
-    needs: [windows, linux]
+    needs: [resolve, windows, linux]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.ref }}
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -54,10 +96,12 @@ jobs:
       - name: Publish the release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ inputs.tag || github.ref_name }}
-          name: SpeedMeter ${{ inputs.tag || github.ref_name }}
+          tag_name: ${{ needs.resolve.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: SpeedMeter ${{ needs.resolve.outputs.tag }}
           body_path: .github/release-notes.md
-          make_latest: true
+          prerelease: ${{ contains(needs.resolve.outputs.tag, '-') }}
+          make_latest: ${{ !contains(needs.resolve.outputs.tag, '-') }}
           files: |
             dist/SpeedMeter.exe
             dist/SpeedMeterSetup.sh

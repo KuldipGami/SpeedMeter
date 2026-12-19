@@ -37,13 +37,38 @@ public static class Ini
         return values;
     }
 
+    // We run as administrator but this folder belongs to the user. If it has
+    // been turned into a link (a junction) to somewhere else, writing through
+    // it could overwrite files a normal program can't touch: don't write.
+    public static bool DataDirSafe()
+    {
+        try
+        {
+            var dir = new DirectoryInfo(DataDir);
+            if (!dir.Exists)
+            {
+                dir.Create();
+                dir.Refresh();
+            }
+            return (dir.Attributes & FileAttributes.ReparsePoint) == 0;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     public static void Write(string name, IEnumerable<string> lines)
     {
         try
         {
-            Directory.CreateDirectory(DataDir);
+            if (!DataDirSafe())
+                return;
             string path = Path.Combine(DataDir, name);
-            File.WriteAllText(path + ".tmp", string.Join("\n", lines) + "\n");
+            File.Delete(path + ".tmp"); // a leftover (or a planted link) is replaced, never written through
+            using (var f = new FileStream(path + ".tmp", FileMode.CreateNew, FileAccess.Write))
+            using (var w = new StreamWriter(f))
+                w.Write(string.Join("\n", lines) + "\n");
             File.Move(path + ".tmp", path, true);
         }
         catch (Exception)
@@ -67,8 +92,8 @@ public sealed class Settings
     public bool ShowTemps = true;     // ...with CPU and GPU temperatures
     public bool ShowBars = true;      // ...with a 0-100 % bar for each
     public bool ShowOverlay;          // the same in a floating box (independent of the strip)
-    public double OverlayX = -1;      // its position on screen (device-independent px); -1 = not placed yet
-    public double OverlayY = -1;
+    public double OverlayX = double.NaN; // its position on screen (device-independent px); NaN = not placed yet
+    public double OverlayY = double.NaN; // (negative is fine: a screen left of or above the main one)
     public double OverlayOpacity = 0.85;
     public double OverlayScale = 1;   // size, dragged from its corner
     public bool OverlayMini;          // tiny bars that open up on hover
@@ -95,6 +120,8 @@ public sealed class Settings
         s.ShowOverlay = Bool("ShowOverlay", s.ShowOverlay);
         s.OverlayX = Num("OverlayX", s.OverlayX);
         s.OverlayY = Num("OverlayY", s.OverlayY);
+        if (s.OverlayX == -1 && s.OverlayY == -1)
+            s.OverlayX = s.OverlayY = double.NaN; // "not placed" before 2.2
         s.OverlayOpacity = Math.Clamp(Num("OverlayOpacity", s.OverlayOpacity), MinOpacity, 1);
         s.OverlayScale = Math.Clamp(Num("OverlayScale", s.OverlayScale), MinScale, MaxScale);
         s.OverlayMini = Bool("OverlayMini", s.OverlayMini);

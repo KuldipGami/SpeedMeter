@@ -179,7 +179,8 @@ class MeterIndicator extends PanelMenu.Button {
             if (!animationsEnabled())
                 return;
             box.opacity = 0;
-            later(() => {
+            this._openLaterId ||= later(() => {
+                this._openLaterId = 0;
                 if (!menu.isOpen || this._closing)
                     return;
                 // Grow from the point under the widget, not from the menu's centre.
@@ -224,7 +225,12 @@ class MeterIndicator extends PanelMenu.Button {
                 },
             });
         };
-        this.connect('destroy', () => (this._destroying = true));
+        this.connect('destroy', () => {
+            this._destroying = true;
+            if (this._openLaterId)
+                global.compositor.get_laters().remove(this._openLaterId);
+            this._openLaterId = 0;
+        });
     }
 
     syncTheme() {
@@ -248,7 +254,7 @@ export default class SpeedMeterExtension extends Extension {
         this.net = new NetMonitor();
         this.sys = new SystemMonitor();
         this.usage = DailyUsage.load();
-        this.history = new History();
+        this.history = new History(History.lengthFor(this.config.IntervalMs));
         this._lastUsageSave = GLib.get_monotonic_time();
 
         this._interface = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
@@ -257,11 +263,12 @@ export default class SpeedMeterExtension extends Extension {
 
         this.net.sample();
         this.sys.sample();
-        this._startTimer();
 
         Main.sessionMode.connectObject('updated', () => this._syncIndicator(), this);
         global.connectObject('shutdown', () => this.usage.save(), this);
         this._syncIndicator();
+        // Last, so a failure above doesn't leave a timer running on a half-enabled extension.
+        this._startTimer();
     }
 
     disable() {
@@ -356,7 +363,17 @@ export default class SpeedMeterExtension extends Extension {
 
     _startTimer() {
         this._timerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, this.config.IntervalMs, () => {
-            this._onTick();
+            // An exception here would make GJS drop the source and freeze the
+            // widget for good; log it (not every tick) and keep going.
+            try {
+                this._onTick();
+            } catch (e) {
+                const now = GLib.get_monotonic_time();
+                if (!this._lastTickError || now - this._lastTickError >= 60 * GLib.USEC_PER_SEC) {
+                    this._lastTickError = now;
+                    console.error(`${AppInfo.Name}: update failed: ${e}\n${e?.stack ?? ''}`);
+                }
+            }
             return GLib.SOURCE_CONTINUE;
         });
     }
@@ -426,6 +443,8 @@ export default class SpeedMeterExtension extends Extension {
 
     setInterval(ms) {
         this.config.IntervalMs = Settings.clampInterval(ms);
+        // Keep the chart and heat ribbon at one minute of readings.
+        this.history.resize(History.lengthFor(this.config.IntervalMs));
         this._stopTimer();
         this._startTimer();
         this._changed();

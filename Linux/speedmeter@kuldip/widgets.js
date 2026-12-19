@@ -851,6 +851,11 @@ export class TraceChart extends St.Widget {
         this._now = new St.Label({style_class: 'sm-trace-label', text: 'now'});
         for (const a of [this._guides, this._clip, ...this._ticks, this._topLabel, this._bottomLabel, this._now])
             this.add_child(a);
+        this.connect('destroy', () => {
+            if (this._ticksLaterId)
+                global.compositor.get_laters().remove(this._ticksLaterId);
+            this._ticksLaterId = 0;
+        });
     }
 
     setPalette(palette) {
@@ -883,7 +888,11 @@ export class TraceChart extends St.Widget {
         }
         if (this._allocWidth !== w) {
             this._allocWidth = w;
-            later(() => this._placeTicks(0));
+            // Tracked so it can't run on a destroyed chart; one pending is enough.
+            this._ticksLaterId ||= later(() => {
+                this._ticksLaterId = 0;
+                this._placeTicks(0);
+            });
         }
     }
 
